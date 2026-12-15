@@ -39,7 +39,7 @@ static func _compute_merged_aabb(node: Node3D) -> AABB:
 	var merged := AABB()
 	var stack: Array[Node] = [node]
 	while not stack.is_empty():
-		var cur := stack.pop_back()
+		var cur: Node = stack.pop_back() as Node
 		if cur is MeshInstance3D:
 			var mi := cur as MeshInstance3D
 			var local_aabb := mi.get_aabb()

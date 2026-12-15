@@ -186,6 +186,7 @@ private fun HomeMenuOverlay(engine: TycoonEngine, s: GameSnapshot) {
 private fun GameplayHudOverlay(engine: TycoonEngine, s: GameSnapshot) {
     val zone = BharatCatalog.zones[s.activeZoneId]
 
+    Box(modifier = Modifier.fillMaxSize()) {
     // Top Currency & Controls Bar
     Column(
         modifier = Modifier
@@ -338,6 +339,7 @@ private fun GameplayHudOverlay(engine: TycoonEngine, s: GameSnapshot) {
         DockButton("ui/icons/icon_garage_auto.png", "Garage") { engine.openModal(ActiveModal.GARAGE) }
         DockButton("ui/icons/icon_calendar_7day.png", "7-Day") { engine.openModal(ActiveModal.LOGIN_REWARDS) }
         DockButton("ui/icons/icon_ipo_bell.png", "IPO") { engine.openModal(ActiveModal.IPO) }
+    }
     }
 }
 

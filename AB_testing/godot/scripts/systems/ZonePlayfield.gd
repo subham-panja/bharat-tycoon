@@ -259,9 +259,9 @@ func _update_customers(delta: float) -> void:
 	while i >= 0:
 		var c: Dictionary = _customers[i]
 		var node: Node3D = c["node"]
-		var target := QUEUE_SLOTS[c["slot"]] if c["state"] == "walking" else Vector3(11.0, 0.0, 10.2)
+		var target: Vector3 = (QUEUE_SLOTS[c["slot"]] as Vector3) if c["state"] == "walking" else Vector3(11.0, 0.0, 10.2)
 		if c["state"] in ["walking", "leaving"]:
-			var diff := target - node.position
+			var diff: Vector3 = target - node.position
 			diff.y = 0.0
 			if diff.length() < 0.25:
 				if c["state"] == "walking":
@@ -274,7 +274,7 @@ func _update_customers(delta: float) -> void:
 					i -= 1
 					continue
 			else:
-				var dir := diff.normalized()
+				var dir: Vector3 = diff.normalized()
 				node.position += dir * 3.4 * delta
 				node.rotation.y = atan2(dir.x, dir.z)
 				c["bob_phase"] += delta * 9.0
