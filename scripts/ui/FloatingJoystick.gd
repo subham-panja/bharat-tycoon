@@ -27,8 +27,8 @@ func _input(event: InputEvent) -> void:
 			output_vector = Vector2.ZERO
 			base_ring.visible = false
 	elif event is InputEventScreenDrag and event.index == _touch_index:
-		var delta_vec := event.position - _origin
-		var clamped := delta_vec.limit_length(max_radius)
+		var delta_vec: Vector2 = event.position - _origin
+		var clamped: Vector2 = delta_vec.limit_length(max_radius)
 		knob.position = (base_ring.size * 0.5) + clamped - (knob.size * 0.5)
-		var normalized := clamped / max_radius
+		var normalized: Vector2 = clamped / max_radius
 		output_vector = normalized if normalized.length() >= deadzone else Vector2.ZERO
