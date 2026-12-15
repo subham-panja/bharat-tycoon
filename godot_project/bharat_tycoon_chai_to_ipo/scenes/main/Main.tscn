@@ -1,0 +1,37 @@
+[gd_scene load_steps=6 format=3 uid="uid://bharat_main_root"]
+
+[ext_resource type="Script" path="res://scripts/camera/IsometricCameraRig.gd" id="1_cam"]
+[ext_resource type="PackedScene" path="res://scenes/entities/Player.tscn" id="2_player"]
+[ext_resource type="PackedScene" path="res://scenes/zones/ChaiTapriZone.tscn" id="3_zone1"]
+[ext_resource type="Script" path="res://scripts/systems/RiskEventManager.gd" id="4_risk"]
+[ext_resource type="Script" path="res://scripts/ui/HUDController.gd" id="5_hud"]
+
+[node name="Main" type="Node3D"]
+
+[node name="SunKeyLight" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.766, -0.492, 0.413, 0, 0.642, 0.766, -0.642, -0.587, 0.492, 12, 18, 10)
+light_color = Color(1, 0.93, 0.82, 1)
+light_energy = 1.45
+shadow_enabled = true
+
+[node name="Player" parent="." instance=ExtResource("2_player")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 4)
+
+[node name="IsometricCameraRig" type="Node3D" parent="."]
+script = ExtResource("1_cam")
+target_path = NodePath("../Player")
+
+[node name="Camera3D" type="Camera3D" parent="IsometricCameraRig"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 26)
+projection = 1
+size = 14.5
+
+[node name="ZonesContainer" type="Node3D" parent="."]
+
+[node name="ChaiTapriZone" parent="ZonesContainer" instance=ExtResource("3_zone1")]
+
+[node name="RiskEventManager" type="Node" parent="."]
+script = ExtResource("4_risk")
+
+[node name="HUD" type="CanvasLayer" parent="."]
+script = ExtResource("5_hud")

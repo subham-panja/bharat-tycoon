@@ -1,0 +1,6 @@
+{
+  "name": "Bharat Tycoon: Chai to IPO",
+  "description": "Playable 3D stylized low-poly isometric arcade-idle tycoon game with complete GDD, Level & Asset Bible, 22 concept art plates, and downloadable Godot 4 project scaffolding.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

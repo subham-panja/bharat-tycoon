@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="ZoneData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://resources/ZoneData.gd" id="1_zonedata"]
+
+[resource]
+script = ExtResource("1_zonedata")
+zone_id = "zone_01_chai_tapri"
+display_name = "Roadside Chai Tapri"
+city_label = "Street Corner Tapri"
+unlock_cost_inr = 0.0
+base_item_price_inr = 25.0
+target_ipo_contribution_inr = 25000.0
+theme_accent_color = Color(0.96, 0.62, 0.04, 1)
+scene_path = "res://scenes/zones/ChaiTapriZone.tscn"
