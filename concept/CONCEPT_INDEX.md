@@ -1,6 +1,10 @@
-# Concept Art Gallery Index: Bharat Tycoon — Chai to IPO
+# Concept Art & 3D Reference Gallery Index: Bharat Tycoon — Chai to IPO
 
-This folder contains **13 planned visual concept renders** covering the full player journey: Home Screen, Key Art, Gameplay HUD, Menus & Mini-Games, all 5 Stages/Zones, Characters & VIPs, Lifestyle Garage Vehicles, and Risk Events. All images are excluded from Android export builds via `export_presets.cfg` to keep the final APK/AAB under 75 MB.
+This folder contains **13 full visual concept renders** plus **11 single-object 3D-ready PNG references** (organized by stage inside `concept/3d_refs/`) for Image-to-3D `.glb` modeling. All files in `concept/` are automatically excluded from Android AAB exports via `export_presets.cfg`.
+
+---
+
+## 1. Full Scene, UI & Cast Concept Art (`concept/`)
 
 | # | File | Category | Aspect | Linked Godot Scene / System |
 | :-: | :--- | :--- | :-: | :--- |
@@ -20,7 +24,29 @@ This folder contains **13 planned visual concept renders** covering the full pla
 
 ---
 
-## Visual Consistency Checklist
-- **Camera Grammar:** All stages (`05`–`09`) use a fixed 45° isometric perspective matching `IsometricCameraRig.gd`.
-- **Palette Cohesion:** Every render follows the shared Indian palette documented in `doc/03_ASSET_BIBLE.md` (Saffron, Marigold Gold, Rupee Emerald, Bazaar Teal, Sandstone).
-- **UI Legibility:** Mobile portrait concepts (`01`, `03`, `04`) reserve safe-area padding for notch/navigation bars and one-handed thumbstick ergonomics.
+## 2. Stage-Shuffled Single-Object 3D References (`concept/3d_refs/`)
+
+Clean `1024×1024` isolated PNGs on `#FFFFFF` ready for Image-to-3D `.glb` generation (full stage breakdown & Batch 2 prompts in `doc/06_3D_MODEL_ASSET_SHEET.md`):
+
+- **Characters (Strict T-Pose):**
+  - `3d_refs/characters/char_01_founder_tpose.png`
+  - `3d_refs/characters/char_02_chai_master_tpose.png`
+- **Stage 1 — Chai Tapri (3/4 Angle Modular):**
+  - `3d_refs/stage_01_chai_tapri/s1_01_tapri_empty_shell_3q.png` *(Empty stall structure)*
+  - `3d_refs/stage_01_chai_tapri/s1_02_chai_boiler_station_3q.png` *(Grouped kettle + burner + kulhads unit)*
+- **Stage 2 — Kirana Store (3/4 Angle Modular):**
+  - `3d_refs/stage_02_kirana_store/s2_01_kirana_empty_shell_3q.png` *(Empty shop structure)*
+  - `3d_refs/stage_02_kirana_store/s2_02_kirana_loaded_rack_3q.png` *(Complete stocked grocery & spice rack)*
+- **Shared Status Garage Vehicles (3/4 Angle Single Objects):**
+  - `3d_refs/shared_vehicles_props/veh_01_hero_cycle_3q.png`
+  - `3d_refs/shared_vehicles_props/veh_02_auto_rickshaw_3q.png`
+  - `3d_refs/shared_vehicles_props/veh_03_royal_bullet_3q.png`
+  - `3d_refs/shared_vehicles_props/veh_04_executive_suv_3q.png`
+  - `3d_refs/shared_vehicles_props/veh_05_tycoon_helicopter_3q.png`
+- **Ready Stage Drop Folders for Batch 2:** `3d_refs/stage_03_surat_textile/`, `3d_refs/stage_04_bengaluru_tech/`, `3d_refs/stage_05_dalal_street_ipo/`.
+
+---
+
+## 3. UI PNG Icons & ElevenLabs Sound Guide
+- **Transparent `512×512` PNG UI Icons (16 icons):** `assets/ui/icons/` (see `assets/ui/icons/ICONS_INDEX.md`)
+- **ElevenLabs Audio Prompts & Laptop Generator Script:** `doc/sound.md`
