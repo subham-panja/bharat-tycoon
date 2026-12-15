@@ -1,0 +1,11 @@
+[gd_scene load_steps=2 format=3 uid="uid://bharat_zone_kirana"]
+
+[ext_resource type="Script" path="res://scripts/systems/ZonePlayfield.gd" id="1_pf"]
+
+[node name="KiranaStoreZone" type="Node3D"]
+script = ExtResource("1_pf")
+zone_id = "zone_02_kirana_store"
+zone_title = "Stage 2: Bazaar Kirana Store"
+base_payout = 180.0
+next_zone_id = "zone_03_surat_textile"
+next_zone_cost = 75000.0

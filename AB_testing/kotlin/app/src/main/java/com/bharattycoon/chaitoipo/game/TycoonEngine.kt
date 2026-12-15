@@ -1,0 +1,729 @@
+package com.bharattycoon.chaitoipo.game
+
+import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.bharattycoon.chaitoipo.audio.SoundController
+import com.bharattycoon.chaitoipo.model.*
+import kotlin.math.*
+
+class TycoonEngine(
+    context: Context,
+    private val sound: SoundController
+) {
+    private val prefs = context.getSharedPreferences("bharat_tycoon_kotlin_save", Context.MODE_PRIVATE)
+
+    var state by mutableStateOf(loadInitialState())
+        private set
+
+    // Joystick vector normalized [-1, 1]
+    @Volatile
+    var joyX: Float = 0f
+    @Volatile
+    var joyY: Float = 0f
+
+    private val padsByZone = mutableMapOf<Int, List<FloorPadState>>()
+    private var nextCustomerId = 1
+    private var nextCashId = 1
+    private var nextToastId = 1
+
+    private var customerSpawnAccum = 0f
+    private var autoServeAccum = 0f
+    private var passiveAccum = 0f
+    private var riskCooldown = 38f
+    private var drainTickAccum = 0f
+    private var saveAccum = 0f
+
+    // Layout landmarks in 3D world meters
+    val brewX = -1.8f
+    val brewZ = -2.2f
+    val counterX = 0.0f
+    val counterZ = 0.2f
+    val garageX = -6.0f
+    val garageZ = -4.2f
+    val worldHalfExtent = 7.2f
+
+    private val queueSlots = listOf(
+        Pair(0.0f, 2.2f),
+        Pair(0.0f, 3.6f),
+        Pair(0.0f, 5.0f),
+        Pair(1.5f, 5.4f)
+    )
+
+    init {
+        for (z in BharatCatalog.zones) {
+            val savedPads = BharatCatalog.createPadsForZone(z.id).map { pad ->
+                val unlocked = prefs.getBoolean("pad_${pad.id}", false)
+                pad.copy(unlocked = unlocked, paid = if (unlocked) pad.cost else 0.0)
+            }
+            padsByZone[z.id] = savedPads
+        }
+        state = state.copy(pads = padsByZone[state.activeZoneId] ?: emptyList())
+        recomputeIncomePerSec()
+    }
+
+    private fun loadInitialState(): GameSnapshot {
+        val rupees = prefs.getFloat("rupees", 500f).toDouble()
+        val lifetime = prefs.getFloat("lifetime", 500f).toDouble()
+        val gems = prefs.getInt("gems", 25)
+        val equity = prefs.getInt("equity", 0)
+        val ipoCount = prefs.getInt("ipo_count", 0)
+        val activeZone = prefs.getInt("active_zone", 0).coerceIn(0, BharatCatalog.zones.lastIndex)
+        val unlockedZones = (prefs.getString("unlocked_zones", "0") ?: "0")
+            .split(",")
+            .mapNotNull { it.toIntOrNull() }
+            .toSet()
+            .ifEmpty { setOf(0) }
+        val ownedVehicles = (prefs.getString("owned_vehicles", "0") ?: "0")
+            .split(",")
+            .mapNotNull { it.toIntOrNull() }
+            .toSet()
+            .ifEmpty { setOf(0) }
+        val equippedVehicle = prefs.getInt("equipped_vehicle", 0)
+        val loginDay = prefs.getInt("login_day", 0)
+
+        return GameSnapshot(
+            screen = GameScreen.HOME,
+            rupees = rupees,
+            lifetimeRevenue = lifetime,
+            gems = gems,
+            founderEquity = equity,
+            ipoCount = ipoCount,
+            activeZoneId = activeZone,
+            unlockedZoneIds = unlockedZones,
+            ownedVehicleIds = ownedVehicles,
+            equippedVehicleId = equippedVehicle,
+            loginDayClaimed = loginDay
+        )
+    }
+
+    fun persistSave() {
+        val s = state
+        prefs.edit().apply {
+            putFloat("rupees", s.rupees.toFloat())
+            putFloat("lifetime", s.lifetimeRevenue.toFloat())
+            putInt("gems", s.gems)
+            putInt("equity", s.founderEquity)
+            putInt("ipo_count", s.ipoCount)
+            putInt("active_zone", s.activeZoneId)
+            putString("unlocked_zones", s.unlockedZoneIds.joinToString(","))
+            putString("owned_vehicles", s.ownedVehicleIds.joinToString(","))
+            putInt("equipped_vehicle", s.equippedVehicleId)
+            putInt("login_day", s.loginDayClaimed)
+            padsByZone.values.flatten().forEach { pad ->
+                putBoolean("pad_${pad.id}", pad.unlocked)
+            }
+            apply()
+        }
+    }
+
+    fun startPlay() {
+        sound.playSfx("audio/sfx/sfx_ui_tap.ogg")
+        val zone = BharatCatalog.zones[state.activeZoneId]
+        sound.playBgm(zone.bgmAsset)
+        state = state.copy(screen = GameScreen.PLAYING, modal = ActiveModal.NONE)
+        if (state.customers.isEmpty()) {
+            spawnCustomer(forceVip = false)
+            spawnCustomer(forceVip = false)
+        }
+    }
+
+    fun setPaused(paused: Boolean) {
+        sound.playSfx("audio/sfx/sfx_ui_tap.ogg")
+        state = state.copy(
+            screen = if (paused) GameScreen.PAUSED else GameScreen.PLAYING,
+            modal = ActiveModal.NONE
+        )
+        if (paused) persistSave()
+    }
+
+    fun returnHome() {
+        sound.playSfx("audio/sfx/sfx_ui_tap.ogg")
+        persistSave()
+        state = state.copy(screen = GameScreen.HOME, modal = ActiveModal.NONE)
+    }
+
+    fun openModal(modal: ActiveModal) {
+        sound.playSfx("audio/sfx/sfx_ui_tap.ogg")
+        val stake = max(250.0, floor(state.rupees * 0.25))
+        state = state.copy(modal = modal, dealStake = stake, dealCursor = 0.5f, dealDirection = 1f)
+    }
+
+    fun closeModal() {
+        sound.playSfx("audio/sfx/sfx_ui_tap.ogg")
+        state = state.copy(modal = ActiveModal.NONE)
+    }
+
+    fun toggleBgm() {
+        val next = !state.bgmEnabled
+        sound.bgmEnabled = next
+        state = state.copy(bgmEnabled = next)
+    }
+
+    fun toggleSfx() {
+        val next = !state.sfxEnabled
+        sound.sfxEnabled = next
+        state = state.copy(sfxEnabled = next)
+    }
+
+    fun activate2xBoost() {
+        sound.playSfx("audio/sfx/sfx_festival_diwali.ogg")
+        state = state.copy(boost2xTimer = 45f)
+        addToast("2x Revenue Boost Active (45s)!")
+    }
+
+    fun activateSpeedBoost() {
+        sound.playSfx("audio/sfx/sfx_veh_bullet_rev.ogg")
+        state = state.copy(speedBoostTimer = 35f)
+        addToast("Hustle Sprint Active (35s)!")
+    }
+
+    fun triggerDealModal() {
+        openModal(ActiveModal.DEAL)
+    }
+
+    fun lockDealNegotiation() {
+        val cursor = state.dealCursor
+        val dist = abs(cursor - 0.5f)
+        val stake = state.dealStake
+        if (dist <= 0.14f) {
+            val payout = stake * 2.5
+            sound.playSfx("audio/sfx/sfx_deal_success.ogg")
+            state = state.copy(
+                rupees = state.rupees + payout,
+                lifetimeRevenue = state.lifetimeRevenue + payout,
+                modal = ActiveModal.NONE
+            )
+            addToast("Shark Deal Won! +${formatINR(payout)}")
+        } else {
+            sound.playSfx("audio/sfx/sfx_deal_miss.ogg")
+            state = state.copy(modal = ActiveModal.NONE)
+            addToast("Investor Passed! Try again.", positive = false)
+        }
+        persistSave()
+    }
+
+    fun claimNextLoginReward() {
+        val nextIndex = state.loginDayClaimed
+        if (nextIndex >= BharatCatalog.loginRewards.size) return
+        val reward = BharatCatalog.loginRewards[nextIndex].second
+        sound.playSfx("audio/sfx/sfx_cash_stack_big.ogg")
+        state = state.copy(
+            rupees = state.rupees + reward,
+            lifetimeRevenue = state.lifetimeRevenue + reward,
+            gems = state.gems + 5,
+            loginDayClaimed = nextIndex + 1
+        )
+        addToast("Day ${nextIndex + 1} Reward: +${formatINR(reward)}!")
+        persistSave()
+    }
+
+    fun selectOrUnlockZone(zoneId: Int) {
+        val spec = BharatCatalog.zones.getOrNull(zoneId) ?: return
+        if (state.unlockedZoneIds.contains(zoneId)) {
+            sound.playSfx("audio/sfx/sfx_ui_tap.ogg")
+            sound.playBgm(spec.bgmAsset)
+            state = state.copy(
+                activeZoneId = zoneId,
+                pads = padsByZone[zoneId] ?: emptyList(),
+                customers = emptyList(),
+                cashStacks = emptyList(),
+                playerX = 0f,
+                playerZ = 2.4f,
+                carriedItems = 0,
+                modal = ActiveModal.NONE
+            )
+            spawnCustomer(false)
+            spawnCustomer(false)
+            recomputeIncomePerSec()
+            return
+        }
+        if (state.rupees >= spec.unlockCost) {
+            sound.playSfx("audio/sfx/sfx_zone_unlock_fanfare.ogg")
+            sound.playBgm(spec.bgmAsset)
+            state = state.copy(
+                rupees = state.rupees - spec.unlockCost,
+                activeZoneId = zoneId,
+                unlockedZoneIds = state.unlockedZoneIds + zoneId,
+                pads = padsByZone[zoneId] ?: emptyList(),
+                customers = emptyList(),
+                cashStacks = emptyList(),
+                playerX = 0f,
+                playerZ = 2.4f,
+                carriedItems = 0,
+                modal = ActiveModal.NONE
+            )
+            spawnCustomer(false)
+            spawnCustomer(false)
+            addToast("Opened ${spec.name} (${spec.city})!")
+            recomputeIncomePerSec()
+            persistSave()
+        } else {
+            sound.playSfx("audio/sfx/sfx_ui_error.ogg")
+            addToast("Need ${formatINR(spec.unlockCost)} to unlock!", positive = false)
+        }
+    }
+
+    fun buyOrEquipVehicle(vehicleId: Int) {
+        val spec = BharatCatalog.vehicles.getOrNull(vehicleId) ?: return
+        if (state.ownedVehicleIds.contains(vehicleId)) {
+            sound.playSfx(spec.sfxAsset)
+            state = state.copy(equippedVehicleId = vehicleId)
+            addToast("Equipped ${spec.name}!")
+            recomputeIncomePerSec()
+            persistSave()
+            return
+        }
+        if (state.rupees >= spec.cost) {
+            sound.playSfx(spec.sfxAsset)
+            state = state.copy(
+                rupees = state.rupees - spec.cost,
+                ownedVehicleIds = state.ownedVehicleIds + vehicleId,
+                equippedVehicleId = vehicleId
+            )
+            addToast("Bought ${spec.name}!")
+            recomputeIncomePerSec()
+            persistSave()
+        } else {
+            sound.playSfx("audio/sfx/sfx_ui_error.ogg")
+            addToast("Need ${formatINR(spec.cost)} for ${spec.name}", positive = false)
+        }
+    }
+
+    fun calculatePendingEquity(): Int {
+        return max(0, floor(sqrt(state.lifetimeRevenue / 25_000.0)).toInt() - state.founderEquity)
+    }
+
+    fun launchIpoPrestige() {
+        val gain = calculatePendingEquity()
+        if (gain <= 0) {
+            sound.playSfx("audio/sfx/sfx_ui_error.ogg")
+            addToast("Grow lifetime revenue past ₹25K for IPO!", positive = false)
+            return
+        }
+        sound.playSfx("audio/sfx/sfx_ipo_bell_ring.ogg")
+        for (z in BharatCatalog.zones) {
+            padsByZone[z.id] = BharatCatalog.createPadsForZone(z.id)
+        }
+        state = state.copy(
+            rupees = 500.0,
+            founderEquity = state.founderEquity + gain,
+            ipoCount = state.ipoCount + 1,
+            activeZoneId = 0,
+            unlockedZoneIds = setOf(0),
+            pads = padsByZone[0] ?: emptyList(),
+            customers = emptyList(),
+            cashStacks = emptyList(),
+            carriedItems = 0,
+            playerX = 0f,
+            playerZ = 2.4f,
+            modal = ActiveModal.NONE
+        )
+        sound.playBgm(BharatCatalog.zones[0].bgmAsset)
+        spawnCustomer(false)
+        addToast("IPO Bell Rung! +$gain Founder Equity!")
+        recomputeIncomePerSec()
+        persistSave()
+    }
+
+    fun resetProgress() {
+        prefs.edit().clear().apply()
+        for (z in BharatCatalog.zones) {
+            padsByZone[z.id] = BharatCatalog.createPadsForZone(z.id)
+        }
+        state = GameSnapshot(
+            screen = GameScreen.PLAYING,
+            pads = padsByZone[0] ?: emptyList()
+        )
+        sound.playBgm(BharatCatalog.zones[0].bgmAsset)
+        spawnCustomer(false)
+        recomputeIncomePerSec()
+        addToast("Fresh Tapri Started!")
+    }
+
+    fun tick(rawDt: Float) {
+        val dt = rawDt.coerceIn(0.001f, 0.08f)
+
+        // Animate Deal slider even when modal is open
+        if (state.modal == ActiveModal.DEAL) {
+            var c = state.dealCursor + state.dealDirection * dt * 1.15f
+            var d = state.dealDirection
+            if (c >= 1f) { c = 1f; d = -1f }
+            if (c <= 0f) { c = 0f; d = 1f }
+            state = state.copy(dealCursor = c, dealDirection = d)
+            return
+        }
+
+        if (state.screen != GameScreen.PLAYING || state.modal != ActiveModal.NONE) return
+
+        val zone = BharatCatalog.zones[state.activeZoneId]
+        val vehicle = BharatCatalog.vehicles[state.equippedVehicleId]
+        val pads = (padsByZone[state.activeZoneId] ?: emptyList()).toMutableList()
+        val hasEquipment = pads.any { it.category == PadCategory.EQUIPMENT && it.unlocked }
+        val hasSeating = pads.any { it.category == PadCategory.SEATING && it.unlocked }
+        val hasChaiMaster = pads.any { it.category == PadCategory.STAFF_CHAI_MASTER && it.unlocked }
+        val hasCashier = pads.any { it.category == PadCategory.STAFF_CASHIER && it.unlocked }
+        val hasDelivery = pads.any { it.category == PadCategory.STAFF_DELIVERY && it.unlocked }
+        val hasManager = pads.any { it.category == PadCategory.STAFF_MANAGER && it.unlocked }
+
+        val carryCap = if (hasEquipment) 6 else 4
+        val moveSpeed = (4.6f + vehicle.speedBonus) * (if (state.speedBoostTimer > 0f) 1.45f else 1f)
+
+        // 1. Move founder with floating joystick
+        var px = state.playerX
+        var pz = state.playerZ
+        var yaw = state.playerYawDeg
+        val mag = hypot(joyX, joyY)
+        if (mag > 0.08f) {
+            val nx = joyX / max(1f, mag)
+            val nz = joyY / max(1f, mag)
+            px = (px + nx * moveSpeed * dt).coerceIn(-worldHalfExtent, worldHalfExtent)
+            pz = (pz + nz * moveSpeed * dt).coerceIn(-worldHalfExtent, worldHalfExtent)
+            yaw = Math.toDegrees(atan2(nx.toDouble(), nz.toDouble())).toFloat()
+        }
+
+        // 2. Brew station proximity
+        var carried = state.carriedItems
+        var brewProg = state.brewProgress
+        val distBrew = hypot(px - brewX, pz - brewZ)
+        if (distBrew < 1.9f && carried < carryCap) {
+            val brewRate = if (hasEquipment) 1.55f else 1.0f
+            brewProg += dt * brewRate
+            if (brewProg >= 1f) {
+                brewProg = 0f
+                carried = (carried + 1).coerceAtMost(carryCap)
+                sound.playSfx("audio/sfx/sfx_chai_pour.ogg", 0.7f)
+            }
+        } else {
+            brewProg = max(0f, brewProg - dt * 1.4f)
+        }
+
+        // 3. Timers & Risk Events
+        val boost2x = max(0f, state.boost2xTimer - dt)
+        val speedBoost = max(0f, state.speedBoostTimer - dt)
+        var riskType = state.riskEvent
+        var riskTimer = state.riskEventTimer
+        if (riskType != RiskEventType.NONE) {
+            riskTimer -= dt
+            if (riskTimer <= 0f) {
+                riskType = RiskEventType.NONE
+                riskTimer = 0f
+                sound.playBgm(zone.bgmAsset)
+            }
+        } else {
+            riskCooldown -= dt
+            if (riskCooldown <= 0f) {
+                riskCooldown = 48f
+                when ((0..2).random()) {
+                    0 -> {
+                        riskType = RiskEventType.VIP_RUSH
+                        riskTimer = 22f
+                        sound.playSfx("audio/sfx/sfx_vip_horn.ogg")
+                        spawnCustomer(forceVip = true)
+                        addToast("VIP Politician Arrived! 5x Cash!")
+                    }
+                    1 -> {
+                        riskType = RiskEventType.FESTIVAL_SURGE
+                        riskTimer = 25f
+                        sound.playSfx("audio/sfx/sfx_festival_diwali.ogg")
+                        sound.playBgm("audio/bgm/bgm_festival_surge.ogg")
+                        addToast("Diwali Festival Surge! 2x Footfall!")
+                    }
+                    else -> {
+                        riskType = RiskEventType.INVESTOR_VAN
+                        riskTimer = 18f
+                        sound.playSfx("audio/sfx/sfx_investor_van.ogg")
+                        addToast("Investor Van Outside! Tap Deal for 2.5x!")
+                    }
+                }
+            }
+        }
+
+        // 4. Customer queue spawn & movement
+        var customers = state.customers.toMutableList()
+        var cashStacks = state.cashStacks.toMutableList()
+        var servedCount = state.customersServed
+        var rupees = state.rupees
+        var lifetime = state.lifetimeRevenue
+
+        val spawnInterval = if (riskType == RiskEventType.FESTIVAL_SURGE) 2.2f else 4.2f
+        customerSpawnAccum += dt
+        if (customerSpawnAccum >= spawnInterval && customers.count { !it.leaving } < queueSlots.size) {
+            customerSpawnAccum = 0f
+            val usedSlots = customers.filter { !it.leaving }.map { it.slotIndex }.toSet()
+            val freeSlot = queueSlots.indices.firstOrNull { !usedSlots.contains(it) }
+            if (freeSlot != null) {
+                val (tx, tz) = queueSlots[freeSlot]
+                customers.add(
+                    CustomerAgent(
+                        id = nextCustomerId++,
+                        slotIndex = freeSlot,
+                        isVip = false,
+                        x = 0.2f,
+                        z = 7.2f,
+                        targetX = tx,
+                        targetZ = tz,
+                        patience = 36f,
+                        maxPatience = 36f
+                    )
+                )
+            }
+        }
+
+        val orderMultiplier = totalMultiplier(
+            vehicle = vehicle,
+            hasSeating = hasSeating,
+            hasManager = hasManager,
+            boost2xActive = boost2x > 0f,
+            festivalActive = riskType == RiskEventType.FESTIVAL_SURGE
+        )
+
+        // Serve front customer if player is near counter with carried chai
+        val distCounter = hypot(px - counterX, pz - counterZ)
+        val updatedCustomers = mutableListOf<CustomerAgent>()
+        var servedThisFrame = false
+        for (c in customers) {
+            val dx = c.targetX - c.x
+            val dz = c.targetZ - c.z
+            val d = hypot(dx, dz)
+            var nx = c.x
+            var nz = c.z
+            if (d > 0.08f) {
+                val step = min(d, 2.8f * dt)
+                nx += (dx / d) * step
+                nz += (dz / d) * step
+            }
+            if (c.leaving) {
+                if (nz < 7.6f) {
+                    updatedCustomers.add(c.copy(x = nx, z = nz))
+                }
+                continue
+            }
+
+            val atFront = c.slotIndex == 0 && d < 0.45f
+            if (atFront && !servedThisFrame && distCounter < 2.2f && carried > 0) {
+                carried -= 1
+                servedThisFrame = true
+                servedCount += 1
+                val payout = zone.baseOrderValue * orderMultiplier * (if (c.isVip) 5.0 else 1.0)
+                sound.playSfx("audio/sfx/sfx_customer_happy.ogg", 0.85f)
+                cashStacks.add(
+                    CashStackNode(
+                        id = nextCashId++,
+                        x = counterX + 1.5f + ((nextCashId % 3) * 0.45f),
+                        z = counterZ + ((nextCashId % 2) * 0.45f),
+                        amount = payout
+                    )
+                )
+                updatedCustomers.add(c.copy(x = nx, z = nz, served = true, leaving = true, targetX = 5.5f, targetZ = 7.8f))
+            } else {
+                val nextPatience = c.patience - dt
+                if (nextPatience <= 0f) {
+                    sound.playSfx("audio/sfx/sfx_customer_angry.ogg", 0.65f)
+                    updatedCustomers.add(c.copy(x = nx, z = nz, leaving = true, targetX = -5.5f, targetZ = 7.8f))
+                } else {
+                    updatedCustomers.add(c.copy(x = nx, z = nz, patience = nextPatience))
+                }
+            }
+        }
+
+        // Shift remaining customers up the queue
+        val waiting = updatedCustomers.filter { !it.leaving }.sortedBy { it.slotIndex }
+        val finalCustomers = updatedCustomers.map { c ->
+            if (c.leaving) c else {
+                val newIdx = waiting.indexOfFirst { it.id == c.id }.coerceAtLeast(0)
+                val (tx, tz) = queueSlots[newIdx.coerceAtMost(queueSlots.lastIndex)]
+                c.copy(slotIndex = newIdx, targetX = tx, targetZ = tz)
+            }
+        }.toMutableList()
+
+        // 5. Hired Chai Master auto-serves front customer
+        if (hasChaiMaster) {
+            autoServeAccum += dt
+            if (autoServeAccum >= 2.6f) {
+                val frontIdx = finalCustomers.indexOfFirst { !it.leaving && it.slotIndex == 0 }
+                if (frontIdx >= 0) {
+                    autoServeAccum = 0f
+                    val fc = finalCustomers[frontIdx]
+                    servedCount += 1
+                    val payout = zone.baseOrderValue * orderMultiplier * (if (fc.isVip) 5.0 else 1.0)
+                    sound.playSfx("audio/sfx/sfx_chai_pour.ogg", 0.45f)
+                    cashStacks.add(
+                        CashStackNode(
+                            id = nextCashId++,
+                            x = counterX + 1.5f + ((nextCashId % 3) * 0.45f),
+                            z = counterZ + ((nextCashId % 2) * 0.45f),
+                            amount = payout
+                        )
+                    )
+                    finalCustomers[frontIdx] = fc.copy(served = true, leaving = true, targetX = 5.5f, targetZ = 7.8f)
+                }
+            }
+        }
+
+        // 6. Cash stack collection (Founder proximity OR hired Cashier auto-collect)
+        val remainingCash = mutableListOf<CashStackNode>()
+        var collectedTotal = 0.0
+        for (stack in cashStacks) {
+            val dCash = hypot(px - stack.x, pz - stack.z)
+            if (dCash < 2.1f || hasCashier) {
+                collectedTotal += stack.amount
+            } else {
+                remainingCash.add(stack)
+            }
+        }
+        if (collectedTotal > 0.0) {
+            rupees += collectedTotal
+            lifetime += collectedTotal
+            sound.playSfx(
+                if (collectedTotal >= zone.baseOrderValue * 3.0) "audio/sfx/sfx_cash_stack_big.ogg" else "audio/sfx/sfx_cash_pickup.ogg",
+                0.8f
+            )
+        }
+
+        // 7. Passive income from Delivery Rider + Manager
+        val passivePerSec = computePassiveIncome(zone, hasDelivery, hasManager, orderMultiplier)
+        passiveAccum += dt
+        if (passiveAccum >= 1.0f && passivePerSec > 0.0) {
+            val earned = passivePerSec * passiveAccum
+            passiveAccum = 0f
+            rupees += earned
+            lifetime += earned
+        }
+
+        // 8. Glowing Floor Pad ₹ Drain on Founder Stand
+        var padsChanged = false
+        for (i in pads.indices) {
+            val pad = pads[i]
+            if (pad.unlocked) continue
+            val dPad = hypot(px - pad.x, pz - pad.z)
+            if (dPad < 1.65f && rupees > 0.0) {
+                val drainRate = max(pad.cost * 0.85, 220.0)
+                val stepPay = min(min(rupees, pad.remaining), drainRate * dt)
+                if (stepPay > 0.0) {
+                    rupees -= stepPay
+                    val newPaid = pad.paid + stepPay
+                    drainTickAccum += dt
+                    if (drainTickAccum >= 0.14f) {
+                        drainTickAccum = 0f
+                        sound.playSfx("audio/sfx/sfx_pad_drain_tick.ogg", 0.55f)
+                    }
+                    if (newPaid >= pad.cost - 0.5) {
+                        pads[i] = pad.copy(paid = pad.cost, unlocked = true)
+                        padsChanged = true
+                        val isStaff = pad.category.name.startsWith("STAFF_")
+                        sound.playSfx(if (isStaff) "audio/sfx/sfx_hire_staff.ogg" else "audio/sfx/sfx_pad_unlock_pop.ogg")
+                        addToast("Unlocked: ${pad.label}!")
+                    } else {
+                        pads[i] = pad.copy(paid = newPaid)
+                        padsChanged = true
+                    }
+                }
+            }
+        }
+        if (padsChanged) {
+            padsByZone[state.activeZoneId] = pads
+            persistSave()
+        }
+
+        // 9. Update floating toasts
+        val nextToasts = state.toasts
+            .map { it.copy(ttl = it.ttl - dt) }
+            .filter { it.ttl > 0f }
+
+        val incomeSec = passivePerSec + (if (hasChaiMaster) (zone.baseOrderValue * orderMultiplier / 2.6) else 0.0)
+
+        state = state.copy(
+            rupees = rupees,
+            lifetimeRevenue = lifetime,
+            playerX = px,
+            playerZ = pz,
+            playerYawDeg = yaw,
+            carriedItems = carried,
+            carryCapacity = carryCap,
+            brewProgress = brewProg,
+            customersServed = servedCount,
+            incomePerSec = incomeSec,
+            boost2xTimer = boost2x,
+            speedBoostTimer = speedBoost,
+            riskEvent = riskType,
+            riskEventTimer = riskTimer,
+            pads = pads,
+            customers = finalCustomers,
+            cashStacks = remainingCash,
+            toasts = nextToasts
+        )
+
+        saveAccum += dt
+        if (saveAccum >= 10f) {
+            saveAccum = 0f
+            persistSave()
+        }
+    }
+
+    private fun spawnCustomer(forceVip: Boolean) {
+        val usedSlots = state.customers.filter { !it.leaving }.map { it.slotIndex }.toSet()
+        val freeSlot = queueSlots.indices.firstOrNull { !usedSlots.contains(it) } ?: return
+        val (tx, tz) = queueSlots[freeSlot]
+        val agent = CustomerAgent(
+            id = nextCustomerId++,
+            slotIndex = freeSlot,
+            isVip = forceVip,
+            x = 0.0f,
+            z = 6.8f,
+            targetX = tx,
+            targetZ = tz,
+            patience = if (forceVip) 26f else 36f,
+            maxPatience = if (forceVip) 26f else 36f
+        )
+        state = state.copy(customers = state.customers + agent)
+    }
+
+    private fun totalMultiplier(
+        vehicle: VehicleSpec,
+        hasSeating: Boolean,
+        hasManager: Boolean,
+        boost2xActive: Boolean,
+        festivalActive: Boolean
+    ): Double {
+        val equityMult = 1.0 + state.founderEquity * 0.25
+        val seatingMult = if (hasSeating) 1.35 else 1.0
+        val managerMult = if (hasManager) 1.50 else 1.0
+        val vehMult = 1.0 + vehicle.multiplierBonus
+        val boostMult = if (boost2xActive) 2.0 else 1.0
+        val festMult = if (festivalActive) 1.5 else 1.0
+        return equityMult * seatingMult * managerMult * vehMult * boostMult * festMult
+    }
+
+    private fun computePassiveIncome(
+        zone: ZoneSpec,
+        hasDelivery: Boolean,
+        hasManager: Boolean,
+        mult: Double
+    ): Double {
+        var base = 0.0
+        if (hasDelivery) base += zone.baseOrderValue * 0.45
+        if (hasManager) base += zone.baseOrderValue * 0.85
+        return base * mult
+    }
+
+    private fun recomputeIncomePerSec() {
+        val zone = BharatCatalog.zones[state.activeZoneId]
+        val vehicle = BharatCatalog.vehicles[state.equippedVehicleId]
+        val pads = padsByZone[state.activeZoneId] ?: emptyList()
+        val hasSeating = pads.any { it.category == PadCategory.SEATING && it.unlocked }
+        val hasChaiMaster = pads.any { it.category == PadCategory.STAFF_CHAI_MASTER && it.unlocked }
+        val hasDelivery = pads.any { it.category == PadCategory.STAFF_DELIVERY && it.unlocked }
+        val hasManager = pads.any { it.category == PadCategory.STAFF_MANAGER && it.unlocked }
+        val mult = totalMultiplier(vehicle, hasSeating, hasManager, state.boost2xTimer > 0f, state.riskEvent == RiskEventType.FESTIVAL_SURGE)
+        val passive = computePassiveIncome(zone, hasDelivery, hasManager, mult)
+        val autoChai = if (hasChaiMaster) (zone.baseOrderValue * mult / 2.6) else 0.0
+        state = state.copy(incomePerSec = passive + autoChai)
+    }
+
+    private fun addToast(message: String, positive: Boolean = true) {
+        val list = (state.toasts + FloatingToast(nextToastId++, message, positive)).takeLast(3)
+        state = state.copy(toasts = list)
+    }
+}

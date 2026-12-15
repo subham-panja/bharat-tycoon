@@ -1,0 +1,63 @@
+; Engine configuration file for Bharat Tycoon: Chai to IPO
+; Target Engine: Godot 4.3+ (Mobile Renderer / Forward+ fallback)
+; Build Budget: < 75 MB AAB/APK | 60 FPS on Snapdragon 680 / Helio G85
+
+config_version=5
+
+[application]
+config/name="Bharat Tycoon: Chai to IPO"
+config/description="Hybrid-Casual 3D Arcade-Idle & Business Simulation — Start with a roadside chai tapri and ₹500, scale to Dalal Street IPO."
+run/main_scene="res://scenes/main/Main.tscn"
+config/features=PackedStringArray("4.3", "Mobile")
+boot_splash/bg_color=Color(0.105, 0.078, 0.062, 1)
+boot_splash/fullsize=false
+config/icon="res://assets/ui/app_icon.svg"
+
+[autoload]
+EventBus="*res://autoload/EventBus.gd"
+EconomyManager="*res://autoload/EconomyManager.gd"
+SaveManager="*res://autoload/SaveManager.gd"
+GameManager="*res://autoload/GameManager.gd"
+AudioManager="*res://autoload/AudioManager.gd"
+
+[display]
+window/size/viewport_width=1080
+window/size/viewport_height=1920
+window/size/mode=0
+window/handheld/orientation=1
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+
+[input]
+move_up={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"keycode":87), Object(InputEventKey,"keycode":4194320)]
+}
+move_down={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"keycode":83), Object(InputEventKey,"keycode":4194322)]
+}
+move_left={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"keycode":65), Object(InputEventKey,"keycode":4194319)]
+}
+move_right={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"keycode":68), Object(InputEventKey,"keycode":4194321)]
+}
+boost_dash={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"keycode":32)]
+}
+
+[input_devices]
+pointing/emulate_touch_from_mouse=true
+
+[rendering]
+renderer/rendering_method="mobile"
+renderer/rendering_method.mobile="mobile"
+textures/vram_compression/import_etc2_astc=true
+lights_and_shadows/directional_shadow/size=1024
+lights_and_shadows/directional_shadow/soft_shadow_filter_quality=1
+anti_aliasing/quality/msaa_3d=1
+environment/defaults/default_clear_color=Color(0.95, 0.78, 0.56, 1)

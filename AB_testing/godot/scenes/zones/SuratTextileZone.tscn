@@ -1,0 +1,11 @@
+[gd_scene load_steps=2 format=3 uid="uid://bharat_zone_surat"]
+
+[ext_resource type="Script" path="res://scripts/systems/ZonePlayfield.gd" id="1_pf"]
+
+[node name="SuratTextileZone" type="Node3D"]
+script = ExtResource("1_pf")
+zone_id = "zone_03_surat_textile"
+zone_title = "Stage 3: Surat Textile & Silk Hub"
+base_payout = 1450.0
+next_zone_id = "zone_04_bengaluru_tech"
+next_zone_cost = 1500000.0

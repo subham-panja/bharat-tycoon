@@ -1,0 +1,235 @@
+[gd_scene load_steps=11 format=3 uid="uid://bharat_gameplay_hud"]
+
+[ext_resource type="Script" path="res://scripts/ui/HUDController.gd" id="1_hud"]
+[ext_resource type="Script" path="res://scripts/ui/FloatingJoystick.gd" id="2_joy"]
+[ext_resource type="Script" path="res://scripts/ui/DealNegotiationUI.gd" id="3_deal"]
+[ext_resource type="Texture2D" path="res://assets/ui/icons/icon_rupee_coin.png" id="4_rupee"]
+[ext_resource type="Texture2D" path="res://assets/ui/icons/icon_gem.png" id="5_gem"]
+[ext_resource type="Texture2D" path="res://assets/ui/icons/icon_founder_equity.png" id="6_eq"]
+[ext_resource type="Texture2D" path="res://assets/ui/icons/icon_chai_kulhad.png" id="7_chai"]
+[ext_resource type="Texture2D" path="res://assets/ui/icons/icon_2x_boost.png" id="8_boost"]
+[ext_resource type="Texture2D" path="res://assets/ui/icons/icon_garage_auto.png" id="9_garage"]
+
+[node name="GameplayHUD" type="CanvasLayer"]
+script = ExtResource("1_hud")
+
+[node name="SafeArea" type="MarginContainer" parent="."]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+theme_override_constants/margin_left = 24
+theme_override_constants/margin_top = 42
+theme_override_constants/margin_right = 24
+theme_override_constants/margin_bottom = 36
+
+[node name="TopBar" type="HBoxContainer" parent="SafeArea"]
+layout_mode = 2
+size_flags_vertical = 0
+theme_override_constants/separation = 16
+
+[node name="RupeeIcon" type="TextureRect" parent="SafeArea/TopBar"]
+custom_minimum_size = Vector2(44, 44)
+layout_mode = 2
+texture = ExtResource("4_rupee")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="RupeesLabel" type="Label" parent="SafeArea/TopBar"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "₹500"
+
+[node name="GemIcon" type="TextureRect" parent="SafeArea/TopBar"]
+custom_minimum_size = Vector2(40, 40)
+layout_mode = 2
+texture = ExtResource("5_gem")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="GemsLabel" type="Label" parent="SafeArea/TopBar"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "25"
+
+[node name="EquityIcon" type="TextureRect" parent="SafeArea/TopBar"]
+custom_minimum_size = Vector2(40, 40)
+layout_mode = 2
+texture = ExtResource("6_eq")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="EquityLabel" type="Label" parent="SafeArea/TopBar"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "0%"
+
+[node name="ChaiIcon" type="TextureRect" parent="SafeArea/TopBar"]
+custom_minimum_size = Vector2(40, 40)
+layout_mode = 2
+texture = ExtResource("7_chai")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="CarryLabel" type="Label" parent="SafeArea/TopBar"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Chai: 0/6"
+
+[node name="PauseButton" type="Button" parent="SafeArea/TopBar"]
+layout_mode = 2
+text = "PAUSE"
+
+[node name="RiskEventBanner" type="PanelContainer" parent="SafeArea"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+size_flags_horizontal = 4
+size_flags_vertical = 0
+
+[node name="EventLabel" type="Label" parent="SafeArea/RiskEventBanner"]
+layout_mode = 2
+text = "VIP RUSH — 5x CASH!"
+
+[node name="BottomDock" type="HBoxContainer" parent="SafeArea"]
+layout_mode = 2
+size_flags_horizontal = 8
+size_flags_vertical = 8
+theme_override_constants/separation = 12
+
+[node name="BoostButton" type="Button" parent="SafeArea/BottomDock"]
+custom_minimum_size = Vector2(120, 64)
+layout_mode = 2
+text = "2x Cash"
+icon = ExtResource("8_boost")
+expand_icon = true
+
+[node name="GarageButton" type="Button" parent="SafeArea/BottomDock"]
+custom_minimum_size = Vector2(120, 64)
+layout_mode = 2
+text = "Garage"
+icon = ExtResource("9_garage")
+expand_icon = true
+
+[node name="DealNegotiationModal" type="Control" parent="."]
+visible = false
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+script = ExtResource("3_deal")
+
+[node name="FloatingJoystick" type="Control" parent="."]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+script = ExtResource("2_joy")
+
+[node name="BaseRing" type="Control" parent="FloatingJoystick"]
+custom_minimum_size = Vector2(200, 200)
+layout_mode = 0
+offset_right = 200.0
+offset_bottom = 200.0
+
+[node name="Knob" type="Control" parent="FloatingJoystick/BaseRing"]
+custom_minimum_size = Vector2(84, 84)
+layout_mode = 0
+offset_left = 58.0
+offset_top = 58.0
+offset_right = 142.0
+offset_bottom = 142.0
+
+[node name="HomeOverlay" type="ColorRect" parent="."]
+unique_name_in_owner = true
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+color = Color(0.09, 0.06, 0.04, 0.72)
+
+[node name="VBox" type="VBoxContainer" parent="HomeOverlay"]
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -260.0
+offset_top = -180.0
+offset_right = 260.0
+offset_bottom = 180.0
+theme_override_constants/separation = 22
+alignment = 1
+
+[node name="Title" type="Label" parent="HomeOverlay/VBox"]
+layout_mode = 2
+text = "BHARAT TYCOON: CHAI TO IPO"
+horizontal_alignment = 1
+
+[node name="Sub" type="Label" parent="HomeOverlay/VBox"]
+layout_mode = 2
+text = "Serve Cutting Chai • Hire Staff • Ring the Dalal Street Bell"
+horizontal_alignment = 1
+
+[node name="PlayBtn" type="Button" parent="HomeOverlay/VBox"]
+custom_minimum_size = Vector2(320, 82)
+layout_mode = 2
+size_flags_horizontal = 4
+text = "PLAY NOW"
+
+[node name="PauseOverlay" type="ColorRect" parent="."]
+unique_name_in_owner = true
+visible = false
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+color = Color(0.06, 0.05, 0.07, 0.78)
+
+[node name="VBox" type="VBoxContainer" parent="PauseOverlay"]
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -220.0
+offset_top = -180.0
+offset_right = 220.0
+offset_bottom = 180.0
+theme_override_constants/separation = 16
+alignment = 1
+
+[node name="PauseTitle" type="Label" parent="PauseOverlay/VBox"]
+layout_mode = 2
+text = "PAUSED"
+horizontal_alignment = 1
+
+[node name="ResumeBtn" type="Button" parent="PauseOverlay/VBox"]
+custom_minimum_size = Vector2(280, 64)
+layout_mode = 2
+text = "RESUME"
+
+[node name="ToggleBgmBtn" type="Button" parent="PauseOverlay/VBox"]
+custom_minimum_size = Vector2(280, 56)
+layout_mode = 2
+text = "TOGGLE MUSIC"
+
+[node name="ToggleSfxBtn" type="Button" parent="PauseOverlay/VBox"]
+custom_minimum_size = Vector2(280, 56)
+layout_mode = 2
+text = "TOGGLE SFX"
+
+[node name="HomeBtn" type="Button" parent="PauseOverlay/VBox"]
+custom_minimum_size = Vector2(280, 56)
+layout_mode = 2
+text = "HOME MENU"
+
+[connection signal="pressed" from="SafeArea/TopBar/PauseButton" to="." method="toggle_pause"]
+[connection signal="pressed" from="SafeArea/BottomDock/BoostButton" to="." method="on_boost_2x_pressed"]
+[connection signal="pressed" from="SafeArea/BottomDock/GarageButton" to="." method="on_buy_garage_pressed"]
+[connection signal="pressed" from="HomeOverlay/VBox/PlayBtn" to="." method="start_game"]
+[connection signal="pressed" from="PauseOverlay/VBox/ResumeBtn" to="." method="toggle_pause"]
+[connection signal="pressed" from="PauseOverlay/VBox/ToggleBgmBtn" to="." method="on_toggle_bgm_pressed"]
+[connection signal="pressed" from="PauseOverlay/VBox/ToggleSfxBtn" to="." method="on_toggle_sfx_pressed"]
+[connection signal="pressed" from="PauseOverlay/VBox/HomeBtn" to="." method="return_to_home"]

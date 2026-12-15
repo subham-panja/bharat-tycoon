@@ -1,0 +1,200 @@
+name: Build APKs & Deploy Three.js Web (A/B Benchmark)
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "bharat-tycoon-pages"
+  cancel-in-progress: false
+
+jobs:
+  build-godot-apk:
+    name: Build Godot 4 APK (godot-bharat-tycoon.apk)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Materialize shared assets into Godot project
+        run: |
+          rm -rf AB_testing/godot/assets
+          cp -r assets AB_testing/godot/assets
+          mkdir -p AB_testing/godot/builds
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK & Debug Keystore
+        run: |
+          mkdir -p "$HOME/.android"
+          if [ ! -f "$HOME/.android/debug.keystore" ]; then
+            keytool -genkey -v -keystore "$HOME/.android/debug.keystore" \
+              -storepass android -alias androiddebugkey -keypass android \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+          yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses || true
+          "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;34.0.0"
+
+      - name: Install Godot 4.3 & Export Templates
+        run: |
+          GODOT_VER="4.3-stable"
+          curl -sSL "https://github.com/godotengine/godot/releases/download/${GODOT_VER}/Godot_v${GODOT_VER}_linux.x86_64.zip" -o godot.zip
+          unzip -q godot.zip -d /tmp/godot
+          chmod +x "/tmp/godot/Godot_v${GODOT_VER}_linux.x86_64"
+          ln -sf "/tmp/godot/Godot_v${GODOT_VER}_linux.x86_64" /usr/local/bin/godot
+
+          TEMPLATE_DIR="$HOME/.local/share/godot/export_templates/4.3.stable"
+          mkdir -p "$TEMPLATE_DIR"
+          curl -sSL "https://github.com/godotengine/godot/releases/download/${GODOT_VER}/Godot_v${GODOT_VER}_export_templates.tpz" -o templates.tpz
+          unzip -q templates.tpz -d /tmp/godot_tpl
+          mv /tmp/godot_tpl/templates/* "$TEMPLATE_DIR/"
+
+          mkdir -p "$HOME/.config/godot"
+          cat <<EOF > "$HOME/.config/godot/editor_settings-4.3.tres"
+          [gd_resource type="EditorSettings" format=3]
+          [resource]
+          export/android/android_sdk_path = "${ANDROID_HOME}"
+          export/android/java_sdk_path = "${JAVA_HOME}"
+          export/android/debug_keystore = "$HOME/.android/debug.keystore"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
+          EOF
+
+      - name: Import Assets & Export Godot Android APK
+        working-directory: AB_testing/godot
+        run: |
+          godot --headless --import --quit || true
+          godot --headless --export-debug "Android APK" builds/godot-bharat-tycoon.apk
+          ls -lh builds/godot-bharat-tycoon.apk
+
+      - name: Upload godot-bharat-tycoon.apk
+        uses: actions/upload-artifact@v4
+        with:
+          name: godot-bharat-tycoon-apk
+          path: AB_testing/godot/builds/godot-bharat-tycoon.apk
+
+  build-kotlin-apk:
+    name: Build Kotlin + Filament 3D APK (kotlin-bharat-tycoon.apk)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Run Unit Tests & Build Release APK
+        working-directory: AB_testing/kotlin
+        run: |
+          gradle :app:testDebugUnitTest :app:assembleRelease --no-daemon
+          mkdir -p build_out
+          cp app/build/outputs/apk/release/app-release.apk build_out/kotlin-bharat-tycoon.apk
+          ls -lh build_out/kotlin-bharat-tycoon.apk
+
+      - name: Upload kotlin-bharat-tycoon.apk
+        uses: actions/upload-artifact@v4
+        with:
+          name: kotlin-bharat-tycoon-apk
+          path: AB_testing/kotlin/build_out/kotlin-bharat-tycoon.apk
+
+  build-flutter-apk:
+    name: Build Flutter + Flame APK (flutter-flame-bharat-tycoon.apk)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Copy Audio & UI Icons into Flutter Assets
+        run: |
+          rm -rf AB_testing/flutter_flame/assets
+          mkdir -p AB_testing/flutter_flame/assets
+          cp -r assets/audio AB_testing/flutter_flame/assets/audio
+          cp -r assets/ui AB_testing/flutter_flame/assets/ui
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Flutter Stable
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Run Tests & Build Flutter Release APK
+        working-directory: AB_testing/flutter_flame
+        run: |
+          flutter pub get
+          flutter test
+          flutter build apk --release
+          mkdir -p build_out
+          cp build/app/outputs/flutter-apk/app-release.apk build_out/flutter-flame-bharat-tycoon.apk
+          ls -lh build_out/flutter-flame-bharat-tycoon.apk
+
+      - name: Upload flutter-flame-bharat-tycoon.apk
+        uses: actions/upload-artifact@v4
+        with:
+          name: flutter-flame-bharat-tycoon-apk
+          path: AB_testing/flutter_flame/build_out/flutter-flame-bharat-tycoon.apk
+
+  deploy-threejs-pages:
+    name: Build & Deploy Three.js 3D Web to GitHub Pages
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install, Test, and Build Three.js Bundle
+        working-directory: AB_testing/threejs
+        run: |
+          npm install
+          npm test
+          npm run build
+          ls -lh dist/
+
+      - name: Upload Three.js Web Bundle Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: threejs-bharat-tycoon-web
+          path: AB_testing/threejs/dist
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload GitHub Pages Artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: AB_testing/threejs/dist
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

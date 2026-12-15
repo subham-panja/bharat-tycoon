@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.BharatTycoon" parent="android:Theme.Material.NoActionBar">
+        <item name="android:statusBarColor">#FF1A0F0A</item>
+        <item name="android:navigationBarColor">#FF1A0F0A</item>
+        <item name="android:windowFullscreen">true</item>
+    </style>
+</resources>

@@ -1,17 +1,35 @@
-# Godot 4+ specific ignores
-.godot/
-.import/
-export.cfg
-*.translation
-
-# Android / iOS build outputs
-builds/
-*.apk
-*.aab
-*.ipa
-
-# OS / Editor files
+# OS & IDE
 .DS_Store
 Thumbs.db
-*.tmp
-*.swp
+.idea/
+.vscode/
+*.iml
+
+# Playwright verification artifacts
+.playwright-cli/
+
+# Godot
+AB_testing/godot/.godot/
+AB_testing/godot/builds/
+AB_testing/godot/export_presets.cfg.bak
+
+# Three.js / Node
+AB_testing/threejs/node_modules/
+AB_testing/threejs/dist/
+npm-debug.log*
+
+# Kotlin / Android Gradle
+AB_testing/kotlin/.gradle/
+AB_testing/kotlin/build/
+AB_testing/kotlin/app/build/
+AB_testing/kotlin/build_out/
+AB_testing/kotlin/local.properties
+
+# Flutter / Flame
+AB_testing/flutter_flame/.dart_tool/
+AB_testing/flutter_flame/.flutter-plugins
+AB_testing/flutter_flame/.flutter-plugins-dependencies
+AB_testing/flutter_flame/build/
+AB_testing/flutter_flame/build_out/
+AB_testing/flutter_flame/android/.gradle/
+AB_testing/flutter_flame/android/local.properties

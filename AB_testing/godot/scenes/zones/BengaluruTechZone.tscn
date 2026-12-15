@@ -1,0 +1,11 @@
+[gd_scene load_steps=2 format=3 uid="uid://bharat_zone_bengaluru"]
+
+[ext_resource type="Script" path="res://scripts/systems/ZonePlayfield.gd" id="1_pf"]
+
+[node name="BengaluruTechZone" type="Node3D"]
+script = ExtResource("1_pf")
+zone_id = "zone_04_bengaluru_tech"
+zone_title = "Stage 4: Bengaluru Tech Park"
+base_payout = 18000.0
+next_zone_id = "zone_05_dalal_street_ipo"
+next_zone_cost = 100000000.0
