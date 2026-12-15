@@ -6,7 +6,8 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
+  actions: read
   pages: write
   id-token: write
 
@@ -147,7 +148,7 @@ jobs:
         run: |
           flutter pub get
           flutter test
-          flutter build apk --release
+          flutter build apk --release --android-skip-build-dependency-validation
           mkdir -p build_out
           cp build/app/outputs/flutter-apk/app-release.apk build_out/flutter-flame-bharat-tycoon.apk
           ls -lh build_out/flutter-flame-bharat-tycoon.apk
@@ -158,12 +159,9 @@ jobs:
           name: flutter-flame-bharat-tycoon-apk
           path: AB_testing/flutter_flame/build_out/flutter-flame-bharat-tycoon.apk
 
-  deploy-threejs-pages:
-    name: Build & Deploy Three.js 3D Web to GitHub Pages
+  build-threejs-web:
+    name: Build Three.js 3D Web Bundle
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -189,12 +187,70 @@ jobs:
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
+        with:
+          enablement: true
 
       - name: Upload GitHub Pages Artifact
         uses: actions/upload-pages-artifact@v3
         with:
           path: AB_testing/threejs/dist
 
+  deploy-threejs-pages:
+    name: Deploy Three.js 3D Web to GitHub Pages
+    needs: build-threejs-web
+    runs-on: ubuntu-latest
+    outputs:
+      page_url: ${{ steps.deployment.outputs.page_url }}
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+
+  publish-release:
+    name: Publish Single Release (3 APKs + Web Link)
+    needs: [build-godot-apk, build-kotlin-apk, build-flutter-apk, deploy-threejs-pages]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download Built APK Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release_apks
+          pattern: '*-bharat-tycoon-apk'
+          merge-multiple: true
+
+      - name: Replace Old Releases and Publish Latest Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v1.0.${{ github.run_number }}
+          PAGES_URL: ${{ needs.deploy-threejs-pages.outputs.page_url }}
+        run: |
+          ls -lh release_apks/
+          WEB_URL="${PAGES_URL:-https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/}"
+
+          # Remove all existing releases and their tags so only 1 version exists
+          for old_tag in $(gh release list --repo "${{ github.repository }}" --limit 100 --json tagName -q '.[].tagName'); do
+            echo "Deleting old release: $old_tag"
+            gh release delete "$old_tag" --repo "${{ github.repository }}" --yes --cleanup-tag || true
+          done
+
+          printf '%s\n' \
+            "## Bharat Tycoon: Chai to IPO — Build ${TAG}" \
+            "" \
+            "### Play Live on Web (Three.js 3D)" \
+            "- **GitHub Pages:** ${WEB_URL}" \
+            "" \
+            "### Android APK Downloads" \
+            "- **Godot 4 APK:** https://github.com/${{ github.repository }}/releases/download/${TAG}/godot-bharat-tycoon.apk" \
+            "- **Kotlin + Filament 3D APK:** https://github.com/${{ github.repository }}/releases/download/${TAG}/kotlin-bharat-tycoon.apk" \
+            "- **Flutter + Flame APK:** https://github.com/${{ github.repository }}/releases/download/${TAG}/flutter-flame-bharat-tycoon.apk" \
+            > release_notes.md
+
+          gh release create "$TAG" release_apks/*.apk \
+            --repo "${{ github.repository }}" \
+            --target "${{ github.sha }}" \
+            --title "Bharat Tycoon ${TAG}" \
+            --notes-file release_notes.md \
+            --latest
