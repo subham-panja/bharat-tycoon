@@ -1,6 +1,6 @@
 # Concept Art Gallery Index: Bharat Tycoon — Chai to IPO
 
-This folder contains **12 planned visual concept renders** covering the full player journey: Home Screen, Key Art, Gameplay HUD, Menus & Mini-Games, all 5 Stages/Zones, Characters & VIPs, Lifestyle Garage Vehicles, and Risk Events. All images are excluded from Android export builds via `export_presets.cfg` to keep the final APK/AAB under 75 MB.
+This folder contains **13 planned visual concept renders** covering the full player journey: Home Screen, Key Art, Gameplay HUD, Menus & Mini-Games, all 5 Stages/Zones, Characters & VIPs, Lifestyle Garage Vehicles, and Risk Events. All images are excluded from Android export builds via `export_presets.cfg` to keep the final APK/AAB under 75 MB.
 
 | # | File | Category | Aspect | Linked Godot Scene / System |
 | :-: | :--- | :--- | :-: | :--- |
@@ -16,6 +16,7 @@ This folder contains **12 planned visual concept renders** covering the full pla
 | 10 | `10_characters_staff_vip_lineup.jpg` | Founder, Staff & VIP Cast | 16:9 | `scenes/entities/Player.tscn`, `StaffWorker.tscn`, `Customer.tscn` |
 | 11 | `11_status_garage_vehicles.jpg` | Lifestyle & Status Garage | 16:9 | `scripts/systems/GarageController.gd`, `resources/VehicleData.gd` |
 | 12 | `12_risk_events_diwali_investor_van.jpg` | Risk Events (Diwali + Van) | 16:9 | `scripts/systems/RiskEventManager.gd` |
+| 14 | `14_gameplay_kirana_automation.jpg` | Stage 2 Kirana Gameplay & Automation | 9:16 | `scenes/zones/KiranaStoreZone.tscn`, `scripts/systems/StaffWorkerAI.gd` |
 
 ---
 
