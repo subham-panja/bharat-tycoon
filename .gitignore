@@ -1,8 +1,17 @@
-node_modules/
-build/
-dist/
-coverage/
+# Godot 4+ specific ignores
+.godot/
+.import/
+export.cfg
+*.translation
+
+# Android / iOS build outputs
+builds/
+*.apk
+*.aab
+*.ipa
+
+# OS / Editor files
 .DS_Store
-*.log
-.env*
-!.env.example
+Thumbs.db
+*.tmp
+*.swp

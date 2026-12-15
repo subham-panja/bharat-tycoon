@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="ZoneData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://resources/ZoneData.gd" id="1_zonedata"]
+
+[resource]
+script = ExtResource("1_zonedata")
+zone_id = "zone_02_kirana_store"
+display_name = "Bazaar Kirana Store"
+city_label = "Old Delhi Market"
+unlock_cost_inr = 4500.0
+base_item_price_inr = 120.0
+target_ipo_contribution_inr = 75000.0
+theme_accent_color = Color(0.06, 0.73, 0.51, 1)
+scene_path = "res://scenes/zones/KiranaStoreZone.tscn"

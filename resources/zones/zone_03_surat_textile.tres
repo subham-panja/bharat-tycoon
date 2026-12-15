@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="ZoneData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://resources/ZoneData.gd" id="1_zonedata"]
+
+[resource]
+script = ExtResource("1_zonedata")
+zone_id = "zone_03_surat_textile"
+display_name = "Surat Textile Hub"
+city_label = "Gujarat Trade Corridor"
+unlock_cost_inr = 22000.0
+base_item_price_inr = 420.0
+target_ipo_contribution_inr = 250000.0
+theme_accent_color = Color(0.93, 0.28, 0.6, 1)
+scene_path = "res://scenes/zones/SuratTextileZone.tscn"

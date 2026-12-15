@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <rect width="128" height="128" rx="28" fill="#1b1410"/>
+  <rect x="6" y="6" width="116" height="116" rx="24" fill="none" stroke="#f59e0b" stroke-width="4"/>
+  <path d="M36 92 L43 52 L85 52 L92 92 Z" fill="#f4b942"/>
+  <path d="M85 60 L108 46" stroke="#f4b942" stroke-width="9" stroke-linecap="round"/>
+  <path d="M40 58 C24 58 24 84 38 84" fill="none" stroke="#f4b942" stroke-width="7" stroke-linecap="round"/>
+  <ellipse cx="64" cy="52" rx="21" ry="6" fill="#fef08a"/>
+  <path d="M56 38 Q60 26 54 18" fill="none" stroke="#fff7ed" stroke-width="4" stroke-linecap="round"/>
+  <path d="M72 38 Q76 26 70 18" fill="none" stroke="#fde68a" stroke-width="4" stroke-linecap="round"/>
+  <text x="64" y="81" text-anchor="middle" fill="#1b1410" font-family="sans-serif" font-weight="800" font-size="28">₹</text>
+</svg>

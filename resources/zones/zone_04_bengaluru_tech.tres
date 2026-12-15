@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="ZoneData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://resources/ZoneData.gd" id="1_zonedata"]
+
+[resource]
+script = ExtResource("1_zonedata")
+zone_id = "zone_04_bengaluru_tech"
+display_name = "Bengaluru Tech Park"
+city_label = "Electronic City"
+unlock_cost_inr = 85000.0
+base_item_price_inr = 1200.0
+target_ipo_contribution_inr = 1000000.0
+theme_accent_color = Color(0.02, 0.71, 0.83, 1)
+scene_path = "res://scenes/zones/BengaluruTechZone.tscn"
