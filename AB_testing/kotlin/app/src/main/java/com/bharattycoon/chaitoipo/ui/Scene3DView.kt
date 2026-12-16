@@ -79,6 +79,7 @@ fun BharatScene3DView(
                 ModelNode(
                     modelInstance = modelLoader.createModelInstance(assetFileLocation = asset),
                     scaleToUnits = targetUnits,
+                    autoAnimate = false,
                     centerOrigin = Position(0f, -1f, 0f)
                 ).apply {
                     position = pos
@@ -220,6 +221,25 @@ fun BharatScene3DView(
 
     var lastFrameNanos by remember { mutableLongStateOf(0L) }
     var elapsedSec by remember { mutableFloatStateOf(0f) }
+    var lastServedCount by remember { mutableIntStateOf(0) }
+    var founderServeAnimTimer by remember { mutableFloatStateOf(0f) }
+
+    fun applyClip(node: ModelNode?, clipName: String, timeSec: Float) {
+        val anim = node?.modelInstance?.animator ?: return
+        val count = anim.animationCount
+        if (count <= 0) return
+        var targetIdx = 0
+        for (i in 0 until count) {
+            if (anim.getAnimationName(i).equals(clipName, ignoreCase = true)) {
+                targetIdx = i
+                break
+            }
+        }
+        val dur = anim.getAnimationDuration(targetIdx)
+        val t = if (dur > 0.001f) (timeSec % dur) else 0f
+        anim.applyAnimation(targetIdx, t)
+        anim.updateBoneMatrices()
+    }
 
     Scene(
         modifier = modifier.fillMaxSize(),
@@ -236,19 +256,25 @@ fun BharatScene3DView(
 
             engineController.tick(dt)
             val s = engineController.state
+            if (s.customersServed > lastServedCount) {
+                founderServeAnimTimer = 0.55f
+            }
+            lastServedCount = s.customersServed
+            if (founderServeAnimTimer > 0f) {
+                founderServeAnimTimer = (founderServeAnimTimer - dt).coerceAtLeast(0f)
+            }
 
-            // Sync Founder multi-axis procedural gait + idle breathing
+            // Sync Founder using real embedded skeletal GLB animations
             founderNode?.let { f ->
                 val isMoving = s.playerMoving && s.screen == GameScreen.PLAYING
-                if (isMoving) {
-                    val phase = elapsedSec * 12f
-                    val step = kotlin.math.abs(sin(phase))
-                    f.position = Position(s.playerX, step * 0.14f, s.playerZ)
-                    f.rotation = Rotation(6f, s.playerYawDeg, sin(phase) * 4.5f)
-                } else {
-                    f.position = Position(s.playerX, 0f, s.playerZ)
-                    f.rotation = Rotation(0f, s.playerYawDeg, sin(elapsedSec * 1.4f) * 1.3f)
+                f.position = Position(s.playerX, 0f, s.playerZ)
+                f.rotation = Rotation(0f, s.playerYawDeg, 0f)
+                val clip = when {
+                    isMoving -> "Walk"
+                    founderServeAnimTimer > 0f -> "Serve"
+                    else -> "Idle"
                 }
+                applyClip(f, clip, elapsedSec * if (isMoving) 1.15f else 1.0f)
             }
 
             // Sync carried kulhad stack above founder hands
@@ -270,23 +296,28 @@ fun BharatScene3DView(
                 cameraNode.lookAt(Position(s.playerX * 0.55f, 0.4f, s.playerZ * 0.45f))
             }
 
-            // Sync Customer Pool with procedural walking roll, pitch, and stride bounce
+            // Sync Customer Pool with embedded glTF skeletal Walk / Idle / Celebrate animations
             var normalIdx = 0
             var vipUsed = false
             for (agent in s.customers) {
-                val bob = if (agent.isWalking) kotlin.math.abs(sin(agent.walkPhase)) * 0.13f else 0f
-                val rollDeg = if (agent.isWalking) sin(agent.walkPhase) * 4.5f else sin(agent.walkPhase * 0.5f) * 1.3f
-                val pitchDeg = if (agent.isWalking) 5.0f else 0f
+                val clip = when {
+                    agent.served && agent.leaving -> "Celebrate"
+                    agent.isWalking -> "Walk"
+                    else -> "Idle"
+                }
+                val clipTime = elapsedSec + agent.id * 0.37f
                 if (agent.isVip && !vipUsed) {
-                    vipPoolNode.value?.apply {
-                        position = Position(agent.x, bob, agent.z)
-                        rotation = Rotation(pitchDeg, agent.yawDeg, rollDeg)
+                    vipPoolNode.value?.let { node ->
+                        node.position = Position(agent.x, 0f, agent.z)
+                        node.rotation = Rotation(0f, agent.yawDeg, 0f)
+                        applyClip(node, clip, clipTime)
                     }
                     vipUsed = true
                 } else if (normalIdx < customerPool.size) {
-                    customerPool[normalIdx].apply {
-                        position = Position(agent.x, bob, agent.z)
-                        rotation = Rotation(pitchDeg, agent.yawDeg, rollDeg)
+                    customerPool[normalIdx].let { node ->
+                        node.position = Position(agent.x, 0f, agent.z)
+                        node.rotation = Rotation(0f, agent.yawDeg, 0f)
+                        applyClip(node, clip, clipTime)
                     }
                     normalIdx++
                 }
@@ -311,10 +342,15 @@ fun BharatScene3DView(
                 cashPool[i].position = Position(0f, -20f, 0f)
             }
 
-            // Sync Floor Pads (show pad ring while locked, show unlocked prop/staff when bought)
-            s.pads.forEach { pad ->
+            // Sync Floor Pads & animate hired staff GLBs (Serve / Idle)
+            s.pads.forEachIndexed { idx, pad ->
                 padRingNodes[pad.id]?.position = if (pad.unlocked) Position(pad.x, -20f, pad.z) else Position(pad.x, 0.02f, pad.z)
-                padPropNodes[pad.id]?.position = if (pad.unlocked) Position(pad.x, 0f, pad.z) else Position(pad.x, -20f, pad.z)
+                val propNode = padPropNodes[pad.id]
+                propNode?.position = if (pad.unlocked) Position(pad.x, 0f, pad.z) else Position(pad.x, -20f, pad.z)
+                if (pad.unlocked && pad.category.name.startsWith("STAFF_")) {
+                    val staffClip = if (pad.category.name == "STAFF_CHAI_MASTER" || pad.category.name == "STAFF_CASHIER") "Serve" else "Idle"
+                    applyClip(propNode, staffClip, elapsedSec + idx * 0.5f)
+                }
             }
 
             // Sync Risk Event props

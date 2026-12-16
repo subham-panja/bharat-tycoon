@@ -78,6 +78,7 @@ jobs:
           godot --headless --import --quit || true
           godot --headless --export-debug "Android APK" builds/godot-bharat-tycoon.apk
           ls -lh builds/godot-bharat-tycoon.apk
+          test "$(stat -c%s builds/godot-bharat-tycoon.apk)" -lt 62914560
 
       - name: Upload godot-bharat-tycoon.apk
         uses: actions/upload-artifact@v4
@@ -110,6 +111,7 @@ jobs:
           mkdir -p build_out
           cp app/build/outputs/apk/release/app-release.apk build_out/kotlin-bharat-tycoon.apk
           ls -lh build_out/kotlin-bharat-tycoon.apk
+          test "$(stat -c%s build_out/kotlin-bharat-tycoon.apk)" -lt 62914560
 
       - name: Upload kotlin-bharat-tycoon.apk
         uses: actions/upload-artifact@v4
@@ -153,6 +155,7 @@ jobs:
           mkdir -p build_out
           cp build/app/outputs/flutter-apk/app-release.apk build_out/flutter-flame-bharat-tycoon.apk
           ls -lh build_out/flutter-flame-bharat-tycoon.apk
+          test "$(stat -c%s build_out/flutter-flame-bharat-tycoon.apk)" -lt 62914560
 
       - name: Upload flutter-flame-bharat-tycoon.apk
         uses: actions/upload-artifact@v4

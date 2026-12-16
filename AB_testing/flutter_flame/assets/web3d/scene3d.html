@@ -15,13 +15,15 @@
     import * as THREE from './three.module.min.js';
     import { GLTFLoader } from './GLTFLoader.js';
     import { RoomEnvironment } from './RoomEnvironment.js';
+    import * as SkeletonUtils from './SkeletonUtils.js';
 
     const WORLD_DIV = 45.0; // maps Flutter [-340..340] px coords to meters [-7.55..7.55]
     const loader = new GLTFLoader();
     const glbCache = new Map();
 
-    function normalizeAndTag(scene, targetHeight) {
+    function normalizeAndTag(scene, clips, targetHeight) {
       const wrap = new THREE.Group();
+      scene.updateMatrixWorld(true);
       const box = new THREE.Box3().setFromObject(scene);
       const size = new THREE.Vector3();
       const center = new THREE.Vector3();
@@ -35,26 +37,56 @@
         if (o.isMesh) {
           o.castShadow = false;
           o.receiveShadow = true;
+          o.frustumCulled = false;
         }
       });
       wrap.add(scene);
+      wrap.userData.clips = clips || [];
       return wrap;
+    }
+
+    function createAnimator(group, initialClip = 'Idle') {
+      const clips = group.userData.clips || [];
+      if (!clips.length) return null;
+      const mixer = new THREE.AnimationMixer(group);
+      const actions = new Map();
+      for (const c of clips) actions.set(c.name, mixer.clipAction(c));
+      let cur = null;
+      const ctrl = {
+        play(name, fade = 0.14) {
+          const next = actions.get(name) || actions.values().next().value;
+          if (!next) return;
+          const nextName = next.getClip().name;
+          if (cur === nextName) return;
+          const prev = cur ? actions.get(cur) : null;
+          next.reset().setEffectiveTimeScale(1).setEffectiveWeight(1).play();
+          if (prev && prev !== next) prev.crossFadeTo(next, fade, false);
+          cur = nextName;
+        },
+        update(dt) { mixer.update(dt); }
+      };
+      ctrl.play(initialClip, 0);
+      return ctrl;
     }
 
     function loadGlb(path, targetHeight) {
       if (glbCache.has(path)) {
-        return glbCache.get(path).then((orig) => normalizeAndTag(orig.clone(true), targetHeight));
+        return glbCache.get(path).then(({ scene, clips }) =>
+          normalizeAndTag(SkeletonUtils.clone(scene), clips, targetHeight)
+        );
       }
       const p = new Promise((resolve, reject) => {
         loader.load(
           path,
-          (gltf) => resolve(gltf.scene),
+          (gltf) => resolve({ scene: gltf.scene, clips: gltf.animations || [] }),
           undefined,
           (err) => reject(err)
         );
       });
       glbCache.set(path, p);
-      return p.then((orig) => normalizeAndTag(orig.clone(true), targetHeight));
+      return p.then(({ scene, clips }) =>
+        normalizeAndTag(SkeletonUtils.clone(scene), clips, targetHeight)
+      );
     }
 
     function makeContactShadow(r = 0.6) {
@@ -92,7 +124,6 @@
     sun.position.set(12, 20, 10);
     scene.add(sun);
 
-    // Ambient Indian bazaar backdrop & road
     const outer = new THREE.Mesh(
       new THREE.PlaneGeometry(140, 140),
       new THREE.MeshStandardMaterial({ color: '#cfa67c', roughness: 0.94 })
@@ -126,7 +157,6 @@
     curb.position.set(0, 0.08, 7.6);
     scene.add(curb);
 
-    // Surrounding Indian bazaar shophouses with balconies & awnings
     const facades = ['#e8c398', '#dfa878', '#ead1ad', '#d4a373'];
     const awnings = ['#0e7490', '#ea580c', '#15803d', '#b45309'];
     for (let i = -3; i <= 3; i++) {
@@ -168,7 +198,6 @@
     const dynamicGroup = new THREE.Group();
     scene.add(dynamicGroup);
 
-    // Founder GLB
     const playerRoot = new THREE.Group();
     const playerVisual = new THREE.Group();
     const carryAnchor = new THREE.Group();
@@ -177,12 +206,16 @@
     playerRoot.add(playerVisual, makeContactShadow(0.62));
     scene.add(playerRoot);
 
-    loadGlb('/assets/models/characters/founder.glb', 1.68).then((m) => playerVisual.add(m)).catch(() => {});
+    let playerAnimator = null;
+    loadGlb('/assets/models/characters/founder.glb', 1.68).then((m) => {
+      playerVisual.add(m);
+      playerAnimator = createAnimator(m, 'Idle');
+    }).catch(() => {});
 
     let currentZoneId = -1;
     let currentVehicleId = -1;
     const garageAnchor = new THREE.Group();
-    garageAnchor.position.set(-5.4, 0, 4.2);
+    garageAnchor.position.set(-5.0, 0, 4.2);
     scene.add(garageAnchor);
 
     const vehicleModels = [
@@ -226,7 +259,6 @@
       slab.position.set(0, -0.1, -0.6);
       zoneGroup.add(slab);
 
-      // Painted queue footprint lane guiding customers cleanly
       const lane = new THREE.Mesh(
         new THREE.PlaneGeometry(1.35, 5.2),
         new THREE.MeshBasicMaterial({ color: '#fff7eb', transparent: true, opacity: 0.45 })
@@ -235,7 +267,6 @@
       lane.position.set(0, 0.02, 3.9);
       zoneGroup.add(lane);
 
-      // Station rings (Brew & Serve)
       for (const [rx, rz, col] of [[-2.04, -2.18, '#f59e0b'], [0, 0.27, '#22c55e']]) {
         const ring = new THREE.Mesh(
           new THREE.RingGeometry(0.75, 0.95, 24),
@@ -246,13 +277,12 @@
         zoneGroup.add(ring);
       }
 
-      // Zone GLB kits
       const zoneModels = {
         0: [
           ['/assets/models/zones/tapri/bamboo_canopy.glb', 3.9, [0, 0, -3.2], 0],
           ['/assets/models/zones/tapri/brass_samovar_kettle.glb', 1.35, [-2.04, 0, -2.7], 0.3],
-          ['/assets/models/zones/tapri/clay_kulhad_stack.glb', 0.9, [-0.5, 0, -2.5], 0],
-          ['/assets/models/zones/tapri/snack_jar.glb', 0.9, [1.2, 0, -2.5], -0.2],
+          ['/assets/models/zones/tapri/clay_kulhad_stack.glb', 0.5, [-0.55, 1.08, -2.7], 0],
+          ['/assets/models/zones/tapri/snack_jar.glb', 0.54, [1.15, 1.08, -2.7], -0.2],
           ['/assets/models/zones/tapri/plastic_stool.glb', 0.72, [-3.4, 0, 0.8], 0.2],
         ],
         1: [
@@ -287,7 +317,6 @@
         }).catch(() => {});
       }
 
-      // Chai steam puffs above kettle
       for (let i = 0; i < 4; i++) {
         const puff = new THREE.Mesh(
           new THREE.SphereGeometry(0.14, 6, 6),
@@ -357,7 +386,6 @@
       lastTime = now;
       elapsed += dt;
 
-      // Update Founder GLB & procedural gait
       const px = (latestState.playerX || 0) / WORLD_DIV;
       const pz = (latestState.playerZ || 120) / WORLD_DIV;
       playerRoot.position.lerp(new THREE.Vector3(px, 0, pz), Math.min(1, dt * 14));
@@ -367,18 +395,9 @@
       while (diff < -Math.PI) diff += Math.PI * 2;
       playerVisual.rotation.y += diff * Math.min(1, dt * 14);
 
-      if (latestState.playerMoving) {
-        const w = elapsed * 13.5;
-        playerVisual.position.y = Math.abs(Math.sin(w)) * 0.14;
-        playerVisual.rotation.z = Math.sin(w) * 0.085;
-        playerVisual.rotation.x = 0.095;
-        const squash = 1 + Math.sin(w * 2) * 0.04;
-        playerVisual.scale.set(1 / Math.sqrt(squash), squash, 1 / Math.sqrt(squash));
-      } else {
-        playerVisual.position.y = Math.sin(elapsed * 2.4) * 0.025;
-        playerVisual.rotation.z *= 0.85;
-        playerVisual.rotation.x *= 0.85;
-        playerVisual.scale.set(1, 1 + Math.sin(elapsed * 2.4) * 0.014, 1);
+      if (playerAnimator) {
+        playerAnimator.play(latestState.playerMoving ? 'Walk' : 'Idle', 0.14);
+        playerAnimator.update(dt * (latestState.playerMoving ? 1.15 : 1.0));
       }
 
       if (latestState.carriedItems !== lastCarried) {
@@ -395,10 +414,7 @@
         }
       }
 
-      // Sync Floor Pads (locked = floor_upgrade_pad.glb, unlocked = staff_*.glb or stool/kettle prop)
-      const activePadIds = new Set();
       for (const pad of (latestState.pads || [])) {
-        activePadIds.add(pad.id);
         let entry = padMap.get(pad.id);
         if (!entry || entry.unlocked !== pad.unlocked) {
           if (entry) dynamicGroup.remove(entry.root);
@@ -406,13 +422,20 @@
           root.position.set(pad.x / WORLD_DIV, 0, pad.z / WORLD_DIV);
           const visual = new THREE.Group();
           root.add(visual);
+          entry = { root, visual, unlocked: pad.unlocked, animator: null };
+          padMap.set(pad.id, entry);
+          dynamicGroup.add(root);
+
           if (!pad.unlocked) {
             loadGlb('/assets/models/props/floor_upgrade_pad.glb', 0.42).then((m) => visual.add(m)).catch(() => {});
           } else {
             const staffPath = staffModels[pad.kind];
             if (staffPath) {
               root.add(makeContactShadow(0.5));
-              loadGlb(staffPath, 1.55).then((m) => visual.add(m)).catch(() => {});
+              loadGlb(staffPath, 1.55).then((m) => {
+                visual.add(m);
+                entry.animator = createAnimator(m, pad.kind === 'staffChaiMaster' || pad.kind === 'staffCashier' ? 'Serve' : 'Idle');
+              }).catch(() => {});
             } else {
               const propPath = pad.kind === 'seating'
                 ? '/assets/models/zones/tapri/plastic_stool.glb'
@@ -420,17 +443,10 @@
               loadGlb(propPath, 0.95).then((m) => visual.add(m)).catch(() => {});
             }
           }
-          dynamicGroup.add(root);
-          entry = { root, visual, unlocked: pad.unlocked, isStaff: Boolean(staffModels[pad.kind]) };
-          padMap.set(pad.id, entry);
         }
-        if (entry.unlocked && entry.isStaff) {
-          entry.visual.position.y = Math.abs(Math.sin(elapsed * 4.5 + pad.x)) * 0.05;
-          entry.visual.rotation.z = Math.sin(elapsed * 2.5 + pad.z) * 0.035;
-        }
+        entry.animator?.update(dt);
       }
 
-      // Sync Customers with GLB animated walk gaits
       const seenCust = new Set();
       for (const c of (latestState.customers || [])) {
         seenCust.add(c.id);
@@ -440,11 +456,14 @@
           const visual = new THREE.Group();
           root.position.set(c.x / WORLD_DIV, 0, c.z / WORLD_DIV);
           root.add(visual, makeContactShadow(0.5));
-          const glb = c.isVip ? '/assets/models/characters/vip_politician.glb' : '/assets/models/characters/customer_base.glb';
-          loadGlb(glb, c.isVip ? 1.82 : 1.62).then((m) => visual.add(m)).catch(() => {});
           dynamicGroup.add(root);
-          actor = { root, visual };
+          actor = { root, visual, animator: null };
           customerMap.set(c.id, actor);
+          const glb = c.isVip ? '/assets/models/characters/vip_politician.glb' : '/assets/models/characters/customer_base.glb';
+          loadGlb(glb, c.isVip ? 1.82 : 1.62).then((m) => {
+            visual.add(m);
+            actor.animator = createAnimator(m, c.walking ? 'Walk' : 'Idle');
+          }).catch(() => {});
         }
         actor.root.position.lerp(new THREE.Vector3(c.x / WORLD_DIV, 0, c.z / WORLD_DIV), Math.min(1, dt * 12));
         const cYaw = ((c.yaw || 0) * Math.PI) / 180;
@@ -453,15 +472,9 @@
         while (cd < -Math.PI) cd += Math.PI * 2;
         actor.visual.rotation.y += cd * Math.min(1, dt * 10);
 
-        if (c.walking) {
-          const w = elapsed * 11.5 + c.id;
-          actor.visual.position.y = Math.abs(Math.sin(w)) * 0.14;
-          actor.visual.rotation.z = Math.sin(w) * 0.085;
-          actor.visual.rotation.x = 0.075;
-        } else {
-          actor.visual.position.y = Math.sin(elapsed * 2.6 + c.id) * 0.03;
-          actor.visual.rotation.z *= 0.82;
-          actor.visual.rotation.x *= 0.82;
+        if (actor.animator) {
+          actor.animator.play(c.walking ? 'Walk' : 'Idle', 0.14);
+          actor.animator.update(dt);
         }
       }
       for (const [id, actor] of customerMap.entries()) {
@@ -471,7 +484,6 @@
         }
       }
 
-      // Sync Cash Stacks
       const seenCash = new Set();
       for (const p of (latestState.cashPiles || [])) {
         seenCash.add(p.id);
@@ -491,11 +503,9 @@
         }
       }
 
-      // Risk props visibility
       if (diwaliNode) diwaliNode.visible = latestState.riskEvent === 'festivalSurge';
       if (investorVanNode) investorVanNode.visible = latestState.riskEvent === 'investorVan';
 
-      // Steam puffs
       for (const p of steamPuffs) {
         const t = (elapsed * 0.65 + p.phase) % 1;
         p.mesh.position.set(p.base.x + Math.sin(elapsed * 2 + p.phase * 6) * 0.12, p.base.y + t * 1.15, p.base.z);
@@ -503,7 +513,6 @@
         p.mesh.material.opacity = (1 - t) * 0.45;
       }
 
-      // Fixed welcoming camera on Home Screen, gentle player follow in Playing
       if (latestState.phase === 'home') {
         const desired = new THREE.Vector3(7.4, 9.2, 11.4);
         camera.position.lerp(desired, Math.min(1, dt * 4));

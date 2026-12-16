@@ -70,13 +70,6 @@ func _process(delta: float) -> void:
 	_update_cash_pickup()
 	_update_upgrade_pads(delta)
 
-	# Gentle procedural animation for hired staff workers
-	var t := Time.get_ticks_msec() * 0.004
-	for si in range(_staff_nodes.size()):
-		var sn := _staff_nodes[si]
-		sn.position.y = absf(sin(t + si * 1.3)) * 0.07
-		sn.rotation.z = sin(t + si * 1.3) * 0.045
-
 func _build_ground_plaza() -> void:
 	# Warm sunlit Indian sandstone street courtyard + road strip
 	var ground := MeshInstance3D.new()
@@ -290,6 +283,7 @@ func _spawn_customer(is_vip: bool, instant_slot: bool = false) -> void:
 	bubble.position = Vector3(0.0, 2.25, 0.0)
 	bubble.modulate = Color(1.0, 0.85, 0.2) if is_vip else Color(1.0, 0.96, 0.85)
 	root.add_child(bubble)
+	ModelLoader.play_glb_animation(model, "Idle" if instant_slot else "Walk", true, 0.0)
 	add_child(root)
 	_customers.append({
 		"node": root,
@@ -300,7 +294,7 @@ func _spawn_customer(is_vip: bool, instant_slot: bool = false) -> void:
 		"state": "waiting" if instant_slot else "walking",
 		"is_vip": is_vip,
 		"patience": 26.0,
-		"bob_phase": randf() * TAU,
+		"celebrate_timer": 0.0,
 	})
 
 func _find_free_queue_slot() -> int:
@@ -332,8 +326,7 @@ func _update_customers(delta: float) -> void:
 					wps.clear()
 					c["state"] = "waiting"
 					visual.rotation = Vector3(0.0, PI, 0.0)
-					visual.position.y = 0.0
-					visual.scale = Vector3.ONE
+					ModelLoader.play_glb_animation(visual, "Idle", true, 0.16)
 				else:
 					node.queue_free()
 					_customers.remove_at(i)
@@ -341,22 +334,17 @@ func _update_customers(delta: float) -> void:
 					continue
 			else:
 				var dir: Vector3 = diff.normalized()
-				node.position += dir * 3.4 * delta
+				var walk_spd := 3.8 if float(c["celebrate_timer"]) > 0.0 else 3.4
+				node.position += dir * walk_spd * delta
 				var target_yaw := atan2(dir.x, dir.z)
 				visual.rotation.y = lerp_angle(visual.rotation.y, target_yaw, 1.0 - exp(-12.0 * delta))
-				c["bob_phase"] += delta * 11.5
-				var step := absf(sin(c["bob_phase"]))
-				visual.position.y = step * 0.13
-				visual.rotation.z = sin(c["bob_phase"]) * 0.08
-				visual.rotation.x = 0.085
-				visual.scale = Vector3(1.0 + step * 0.04, 1.0 - step * 0.035, 1.0 + step * 0.04)
+				if float(c["celebrate_timer"]) > 0.0:
+					c["celebrate_timer"] = maxf(0.0, float(c["celebrate_timer"]) - delta)
+					ModelLoader.play_glb_animation(visual, "Celebrate", true, 0.12)
+				else:
+					ModelLoader.play_glb_animation(visual, "Walk", true, 0.14)
 		elif c["state"] == "waiting":
-			c["bob_phase"] += delta * 2.5
-			var breath := sin(c["bob_phase"]) * 0.022
-			visual.position.y = lerpf(visual.position.y, 0.0, 0.2)
-			visual.rotation.z = sin(c["bob_phase"] * 0.5) * 0.025
-			visual.rotation.x = 0.0
-			visual.scale = Vector3(1.0 - breath * 0.35, 1.0 + breath, 1.0 - breath * 0.35)
+			ModelLoader.play_glb_animation(visual, "Idle", true, 0.18)
 			c["patience"] -= delta
 			if c["patience"] <= 0.0:
 				c["state"] = "leaving"
@@ -389,6 +377,7 @@ func _serve_next_waiting_customer(by_player: bool) -> bool:
 	for c in _customers:
 		if c["state"] == "waiting":
 			c["state"] = "leaving"
+			c["celebrate_timer"] = 0.9
 			c["waypoints"] = [Vector3(3.0, 0.0, 8.6), Vector3(11.0, 0.0, 8.6)]
 			c["bubble"].text = "SHUKRIYA!"
 			c["bubble"].modulate = Color(0.45, 1.0, 0.55)
@@ -398,6 +387,7 @@ func _serve_next_waiting_customer(by_player: bool) -> bool:
 			_spawn_cash_stack(payout, c["is_vip"])
 			GameManager.chais_served += 1
 			if by_player:
+				_player.trigger_serve_animation()
 				AudioManager.play_sfx("sfx_kulhad_clink", 0.07)
 				AudioManager.play_sfx("sfx_customer_happy", 0.05, -2.0)
 			if c["is_vip"]:
@@ -487,6 +477,7 @@ func _apply_pad_effect(effect_type: String) -> void:
 			if not _has_chai_master:
 				_has_chai_master = true
 				var s := _place_glb("res://assets/models/characters/staff_chai_master.glb", Vector3(-1.2, 0.0, -1.6), 1.72, 0.0)
+				ModelLoader.play_glb_animation(s, "Serve", true, 0.0)
 				_staff_nodes.append(s)
 				GameManager.staff_hired_count += 1
 				AudioManager.play_sfx("sfx_hire_staff")
@@ -494,6 +485,7 @@ func _apply_pad_effect(effect_type: String) -> void:
 			if not _has_cashier:
 				_has_cashier = true
 				var s := _place_glb("res://assets/models/characters/staff_cashier.glb", Vector3(3.6, 0.0, -0.6), 1.70, -25.0)
+				ModelLoader.play_glb_animation(s, "Serve", true, 0.0)
 				_staff_nodes.append(s)
 				GameManager.staff_hired_count += 1
 				AudioManager.play_sfx("sfx_hire_staff")
@@ -501,6 +493,7 @@ func _apply_pad_effect(effect_type: String) -> void:
 			if not _has_delivery_rider:
 				_has_delivery_rider = true
 				var s := _place_glb("res://assets/models/characters/staff_delivery_rider.glb", Vector3(5.2, 0.0, 4.6), 1.70, -35.0)
+				ModelLoader.play_glb_animation(s, "Idle", true, 0.0)
 				_staff_nodes.append(s)
 				GameManager.staff_hired_count += 1
 				AudioManager.play_sfx("sfx_hire_staff")

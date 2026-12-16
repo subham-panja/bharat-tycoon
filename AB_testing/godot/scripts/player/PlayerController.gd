@@ -10,7 +10,7 @@ class_name PlayerController
 
 var joystick_vector: Vector2 = Vector2.ZERO
 var carried_items: Array[String] = []
-var _distance_traveled: float = 0.0
+var _serve_anim_timer: float = 0.0
 var _carry_visuals: Array[Node3D] = []
 
 func _ready() -> void:
@@ -21,6 +21,10 @@ func _ready() -> void:
 			c.queue_free()
 	var founder_model := ModelLoader.instantiate_glb("res://assets/models/characters/founder.glb", 1.72, 0.0)
 	visual_pivot.add_child(founder_model)
+	ModelLoader.play_glb_animation(founder_model, "Idle", true, 0.0)
+
+func trigger_serve_animation() -> void:
+	_serve_anim_timer = 0.55
 
 func _physics_process(delta: float) -> void:
 	var input_dir := joystick_vector
@@ -44,23 +48,18 @@ func _physics_process(delta: float) -> void:
 	global_position.x = clampf(global_position.x, -10.5, 10.5)
 	global_position.z = clampf(global_position.z, -8.5, 10.2)
 
+	if _serve_anim_timer > 0.0:
+		_serve_anim_timer = maxf(0.0, _serve_anim_timer - delta)
+
 	var horiz_speed := Vector2(velocity.x, velocity.z).length()
 	if horiz_speed > 0.15:
 		var target_yaw := atan2(velocity.x, velocity.z)
 		visual_pivot.rotation.y = lerp_angle(visual_pivot.rotation.y, target_yaw, 1.0 - exp(-rotation_speed * delta))
-		_distance_traveled += horiz_speed * delta
-		var phase := _distance_traveled * 5.2
-		var bob := absf(sin(phase))
-		visual_pivot.position.y = bob * 0.14
-		visual_pivot.rotation.z = sin(phase) * 0.085
-		visual_pivot.rotation.x = 0.095
-		visual_pivot.scale = Vector3(1.0 + bob * 0.045, 1.0 - bob * 0.04, 1.0 + bob * 0.045)
+		ModelLoader.play_glb_animation(visual_pivot, "Walk", true, 0.12)
+	elif _serve_anim_timer > 0.0:
+		ModelLoader.play_glb_animation(visual_pivot, "Serve", true, 0.10)
 	else:
-		var breath := sin(Time.get_ticks_msec() * 0.0028) * 0.025
-		visual_pivot.position.y = lerpf(visual_pivot.position.y, 0.0, 1.0 - exp(-12.0 * delta))
-		visual_pivot.rotation.z = lerpf(visual_pivot.rotation.z, sin(Time.get_ticks_msec() * 0.0014) * 0.02, 1.0 - exp(-10.0 * delta))
-		visual_pivot.rotation.x = lerpf(visual_pivot.rotation.x, 0.0, 1.0 - exp(-10.0 * delta))
-		visual_pivot.scale = visual_pivot.scale.lerp(Vector3(1.0 - breath * 0.4, 1.0 + breath, 1.0 - breath * 0.4), 1.0 - exp(-12.0 * delta))
+		ModelLoader.play_glb_animation(visual_pivot, "Idle", true, 0.16)
 
 func try_pickup_item(item_id: String) -> bool:
 	if carried_items.size() >= max_carry_capacity:

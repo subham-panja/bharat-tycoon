@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { AudioEngine } from './audio';
-import { loadNormalizedGlb } from './modelLoader';
+import { GlbAnimator, createGlbAnimator, loadNormalizedGlb } from './modelLoader';
 import {
   EconomyState,
   GamePhase,
@@ -34,6 +34,7 @@ export interface HudSnapshot {
 interface CustomerActor {
   root: THREE.Group;
   visual: THREE.Group;
+  animator: GlbAnimator | null;
   waypoints: THREE.Vector3[];
   slotIndex: number;
   state: 'walking' | 'waiting' | 'leaving';
@@ -106,7 +107,9 @@ export class BharatTycoonWorld {
   private customers: CustomerActor[] = [];
   private cashStacks: CashStackItem[] = [];
   private activePads: ActivePad[] = [];
-  private staffRoots: THREE.Group[] = [];
+  private staffRoots: Array<{ root: THREE.Group; animator: GlbAnimator | null }> = [];
+  private playerAnimator: GlbAnimator | null = null;
+  private playerServeAnimTimer = 0;
   private steamPuffs: Array<{ mesh: THREE.Mesh; phase: number; basePos: THREE.Vector3 }> = [];
   private stationLabels: Array<{ pos: THREE.Vector3; el: HTMLDivElement }> = [];
   private floaters: Array<{ pos: THREE.Vector3; el: HTMLDivElement; life: number }> = [];
@@ -416,6 +419,7 @@ export class BharatTycoonWorld {
     try {
       const founder = await loadNormalizedGlb('./assets/models/characters/founder.glb', 1.72);
       this.playerVisual.add(founder);
+      this.playerAnimator = createGlbAnimator(founder, 'Idle');
       this.modelsLoadedCount++;
     } catch {
       const body = new THREE.Mesh(
@@ -902,6 +906,27 @@ export class BharatTycoonWorld {
     this.addContactShadow(root, 0.55);
     this.zoneGroup.add(root);
 
+    const labelEl = document.createElement('div');
+    labelEl.className = isVip ? 'world-order-bubble vip' : 'world-order-bubble';
+    labelEl.innerHTML = `<img src="./assets/ui/icons/icon_chai_kulhad.png" alt="" /><span>${isVip ? 'VIP 5x!' : 'Chai!'}</span>`;
+    this.labelsEl.appendChild(labelEl);
+
+    const actor: CustomerActor = {
+      root,
+      visual,
+      animator: null,
+      waypoints,
+      slotIndex,
+      state: instantSlot ? 'waiting' : 'walking',
+      isVip,
+      patience: 28,
+      maxPatience: 28,
+      bobPhase: Math.random() * Math.PI * 2,
+      celebrateTimer: 0,
+      labelEl,
+    };
+    this.customers.push(actor);
+
     const glb = isVip
       ? './assets/models/characters/vip_politician.glb'
       : './assets/models/characters/customer_base.glb';
@@ -909,6 +934,7 @@ export class BharatTycoonWorld {
       .then((m) => {
         if (this.destroyed) return;
         visual.add(m);
+        actor.animator = createGlbAnimator(m, actor.state === 'walking' ? 'Walk' : 'Idle');
         this.modelsLoadedCount++;
       })
       .catch(() => {});
@@ -922,25 +948,6 @@ export class BharatTycoonWorld {
       halo.position.y = 2.15;
       visual.add(halo);
     }
-
-    const labelEl = document.createElement('div');
-    labelEl.className = isVip ? 'world-order-bubble vip' : 'world-order-bubble';
-    labelEl.innerHTML = `<img src="./assets/ui/icons/icon_chai_kulhad.png" alt="" /><span>${isVip ? 'VIP 5x' : 'Chai'}</span>`;
-    this.labelsEl.appendChild(labelEl);
-
-    this.customers.push({
-      root,
-      visual,
-      waypoints,
-      slotIndex,
-      state: instantSlot ? 'waiting' : 'walking',
-      isVip,
-      patience: 28,
-      maxPatience: 28,
-      bobPhase: Math.random() * Math.PI * 2,
-      celebrateTimer: 0,
-      labelEl,
-    });
   }
 
   private spawnCashStack(amount: number, isVip: boolean): void {
@@ -1032,11 +1039,14 @@ export class BharatTycoonWorld {
     holder.rotation.y = yaw;
     this.addContactShadow(holder, 0.55);
     this.zoneGroup.add(holder);
-    this.staffRoots.push(holder);
+    const entry: { root: THREE.Group; animator: GlbAnimator | null } = { root: holder, animator: null };
+    this.staffRoots.push(entry);
     loadNormalizedGlb(url, 1.7)
       .then((m) => {
         if (this.destroyed) return;
         holder.add(m);
+        const clip = url.includes('chai_master') || url.includes('cashier') ? 'Serve' : 'Idle';
+        entry.animator = createGlbAnimator(m, clip);
         this.modelsLoadedCount++;
       })
       .catch(() => {});
@@ -1205,6 +1215,7 @@ export class BharatTycoonWorld {
     this.playerRoot.position.z = THREE.MathUtils.clamp(this.playerRoot.position.z + this.playerVel.z * dt, -7.2, 8.8);
 
     const speed = Math.hypot(this.playerVel.x, this.playerVel.z);
+    if (this.playerServeAnimTimer > 0) this.playerServeAnimTimer = Math.max(0, this.playerServeAnimTimer - dt);
     if (speed > 0.18) {
       const targetYaw = Math.atan2(this.playerVel.x, this.playerVel.z);
       let diff = targetYaw - this.playerVisual.rotation.y;
@@ -1212,21 +1223,15 @@ export class BharatTycoonWorld {
       while (diff < -Math.PI) diff += Math.PI * 2;
       this.playerVisual.rotation.y += diff * (1 - Math.exp(-14 * dt));
       this.playerDist += speed * dt;
-      const phase = this.playerDist * 5.2;
-      const strideBounce = Math.abs(Math.sin(phase));
-      this.playerVisual.position.y = strideBounce * 0.14;
-      this.playerVisual.rotation.z = Math.sin(phase) * 0.085;
-      this.playerVisual.rotation.x = 0.095;
-      this.playerVisual.scale.set(1 + strideBounce * 0.045, 1 - strideBounce * 0.04, 1 + strideBounce * 0.045);
+      this.playerAnimator?.play('Walk', 0.12);
+    } else if (this.playerServeAnimTimer > 0) {
+      this.playerAnimator?.play('Serve', 0.1);
     } else {
-      const breath = Math.sin(this.elapsedSec * 2.8) * 0.025;
-      this.playerVisual.position.y = THREE.MathUtils.lerp(this.playerVisual.position.y, 0, damp);
-      this.playerVisual.rotation.z = THREE.MathUtils.lerp(this.playerVisual.rotation.z, Math.sin(this.elapsedSec * 1.4) * 0.02, damp);
-      this.playerVisual.rotation.x = THREE.MathUtils.lerp(this.playerVisual.rotation.x, 0, damp);
-      this.playerVisual.scale.set(1 - breath * 0.4, 1 + breath, 1 - breath * 0.4);
+      this.playerAnimator?.play('Idle', 0.16);
     }
+    this.playerAnimator?.update(dt * (speed > 0.18 ? 1.15 : 1.0));
 
-    // 2. Customer spawning & structured waypoint walking with animated procedural gait
+    // 2. Customer spawning & structured waypoint walking with skeletal GLB animation
     const activeCount = this.customers.filter((c) => c.state !== 'leaving').length;
     if (activeCount < this.maxQueue) {
       this.spawnTimer -= dt * (this.economy.festivalRemaining > 0 ? 2 : 1);
@@ -1250,7 +1255,7 @@ export class BharatTycoonWorld {
             c.waypoints = [];
             c.state = 'waiting';
             c.visual.rotation.set(0, Math.PI, 0);
-            c.visual.position.y = 0;
+            c.animator?.play('Idle', 0.16);
           } else {
             this.zoneGroup.remove(c.root);
             c.labelEl.remove();
@@ -1266,22 +1271,15 @@ export class BharatTycoonWorld {
           while (yDiff > Math.PI) yDiff -= Math.PI * 2;
           while (yDiff < -Math.PI) yDiff += Math.PI * 2;
           c.visual.rotation.y += yDiff * (1 - Math.exp(-12 * dt));
-          c.bobPhase += dt * 11.5;
-          const step = Math.abs(Math.sin(c.bobPhase));
-          c.visual.position.y = step * 0.13;
-          c.visual.rotation.z = Math.sin(c.bobPhase) * 0.08;
-          c.visual.rotation.x = 0.085;
-          c.visual.scale.set(1 + step * 0.04, 1 - step * 0.035, 1 + step * 0.04);
+          if (c.celebrateTimer > 0) {
+            c.celebrateTimer = Math.max(0, c.celebrateTimer - dt);
+            c.animator?.play('Celebrate', 0.14);
+          } else {
+            c.animator?.play('Walk', 0.14);
+          }
         }
       } else {
-        // Gentle standing idle breathing + queue look sway
-        c.bobPhase += dt * 2.5;
-        const idleBreath = Math.sin(c.bobPhase) * 0.022;
-        c.visual.position.y = THREE.MathUtils.lerp(c.visual.position.y, 0, 0.2);
-        c.visual.rotation.z = Math.sin(c.bobPhase * 0.5) * 0.025;
-        c.visual.rotation.x = 0;
-        c.visual.scale.set(1 - idleBreath * 0.35, 1 + idleBreath, 1 - idleBreath * 0.35);
-
+        c.animator?.play('Idle', 0.18);
         c.patience -= dt;
         if (c.patience <= 0) {
           c.state = 'leaving';
@@ -1291,6 +1289,7 @@ export class BharatTycoonWorld {
           this.audio.playSfx('sfx_customer_angry', 0.5);
         }
       }
+      c.animator?.update(dt);
     }
 
     // 3. Brew Chai pickup at kettle station
@@ -1401,12 +1400,9 @@ export class BharatTycoonWorld {
       }
     }
 
-    // 8. Animated staff workers, cash stacks & rising kettle steam puffs
-    const t = this.elapsedSec * 4.0;
-    for (let i = 0; i < this.staffRoots.length; i++) {
-      const sr = this.staffRoots[i];
-      sr.position.y = Math.abs(Math.sin(t + i * 1.4)) * 0.08;
-      sr.rotation.z = Math.sin(t + i * 1.4) * 0.05;
+    // 8. Animated staff workers (real GLB AnimationMixer), cash stacks & rising kettle steam puffs
+    for (const sr of this.staffRoots) {
+      sr.animator?.update(dt);
     }
     for (const cs of this.cashStacks) {
       cs.bobPhase += dt * 3;
@@ -1429,7 +1425,7 @@ export class BharatTycoonWorld {
     const waiting = this.customers.find((c) => c.state === 'waiting');
     if (!waiting) return false;
     waiting.state = 'leaving';
-    waiting.celebrateTimer = 1.0;
+    waiting.celebrateTimer = 0.9;
     waiting.waypoints = [new THREE.Vector3(3.1, 0, 8.6), new THREE.Vector3(11.6, 0, 8.6)];
     waiting.labelEl.innerHTML = '<span>Shukriya!</span>';
     waiting.labelEl.classList.add('happy');
@@ -1440,6 +1436,7 @@ export class BharatTycoonWorld {
     this.spawnCashStack(payout, waiting.isVip);
     this.economy.chaisServed++;
     if (byPlayer) {
+      this.playerServeAnimTimer = 0.55;
       this.audio.playSfx('sfx_kulhad_clink', 0.6);
       this.audio.playSfx('sfx_customer_happy', 0.55);
     }
@@ -1451,7 +1448,7 @@ export class BharatTycoonWorld {
     const damp = 1 - Math.exp(-6.5 * dt);
     const vw = this.mountEl.clientWidth || window.innerWidth;
     const vh = Math.max(1, this.mountEl.clientHeight || window.innerHeight);
-    const portraitScale = vw / vh < 0.85 ? 1.38 : 1.0;
+    const portraitScale = vw / vh < 0.85 ? 1.52 : 1.0;
 
     if (this.phase === 'title') {
       // Crisp fixed hero 3/4 isometric diorama angle (zero dizzying orbit/scrolling)
@@ -1561,9 +1558,13 @@ export class BharatTycoonWorld {
       if (this.phase === 'playing') {
         this.stepSimulation(dt);
       } else if (this.phase === 'title') {
-        // Gentle lively idle breathing on Founder & steam puffs on the Title Screen
-        const breath = Math.sin(this.elapsedSec * 2.6) * 0.025;
-        this.playerVisual.scale.set(1 - breath * 0.4, 1 + breath, 1 - breath * 0.4);
+        // Real skeletal GLB Idle animation on Founder & Customers + steam puffs on Title Screen
+        this.playerAnimator?.play('Idle', 0.16);
+        this.playerAnimator?.update(dt);
+        for (const c of this.customers) {
+          c.animator?.play('Idle', 0.16);
+          c.animator?.update(dt);
+        }
         for (const puff of this.steamPuffs) {
           puff.phase = (puff.phase + dt * 0.55) % 1;
           puff.mesh.position.set(

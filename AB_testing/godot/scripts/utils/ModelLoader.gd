@@ -34,6 +34,34 @@ static func instantiate_glb(res_path: String, target_height: float = 1.75, yaw_d
 	wrapper.add_child(instance)
 	return wrapper
 
+static func find_animation_player(root: Node) -> AnimationPlayer:
+	if root == null:
+		return null
+	var stack: Array[Node] = [root]
+	while not stack.is_empty():
+		var cur: Node = stack.pop_back() as Node
+		if cur is AnimationPlayer:
+			return cur as AnimationPlayer
+		for child in cur.get_children():
+			stack.append(child)
+	return null
+
+static func play_glb_animation(root: Node, anim_name: String, loop: bool = true, blend_sec: float = 0.16) -> void:
+	var ap := find_animation_player(root)
+	if ap == null:
+		return
+	var target := anim_name
+	if not ap.has_animation(target):
+		var list := ap.get_animation_list()
+		if list.is_empty():
+			return
+		target = list[0]
+	var anim := ap.get_animation(target)
+	if anim != null:
+		anim.loop_mode = Animation.LOOP_LINEAR if loop else Animation.LOOP_NONE
+	if ap.current_animation != target or not ap.is_playing():
+		ap.play(target, blend_sec)
+
 static func _compute_merged_aabb(node: Node3D) -> AABB:
 	var has_bounds := false
 	var merged := AABB()
