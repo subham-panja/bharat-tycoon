@@ -84,20 +84,15 @@ export class GameHudController {
 
   private buildDom(): void {
     this.root.innerHTML = `
-      <!-- 1. TITLE / HOME MENU OVERLAY -->
+      <!-- 1. TITLE / HOME MENU OVERLAY (Concept 01 layout) -->
       <section class="overlay-title" id="screen-title" aria-label="Home Menu">
-        <div class="title-card">
-          <div class="title-emblem">
-            <img src="./assets/ui/icons/icon_brass_kettle.png" alt="Bharat Tycoon Kettle" class="emblem-icon" />
-            <div>
-              <h1>BHARAT TYCOON</h1>
-              <p class="subtitle">CHAI TO IPO</p>
-            </div>
-          </div>
-          <p class="tagline">Start with ₹500 and a roadside chai tapri. Serve customers, hire staff, expand across India, and ring the Dalal Street IPO bell.</p>
-          <div class="title-actions">
-            <button type="button" class="btn-primary" id="btn-play" data-start="true">PLAY NOW</button>
-          </div>
+        <div class="title-crest">
+          <img src="./assets/ui/icons/icon_brass_kettle.png" alt="Bharat Tycoon Kettle" class="emblem-icon" />
+          <h1>BHARAT TYCOON</h1>
+          <div class="title-ribbon">CHAI TO IPO</div>
+        </div>
+        <div class="title-bottom-cta">
+          <button type="button" class="btn-play-hero" id="btn-play" data-start="true">PLAY ▶</button>
           <div class="title-hint">Drag anywhere for Joystick · WASD / Arrows to Move · Esc / P to Pause</div>
         </div>
       </section>

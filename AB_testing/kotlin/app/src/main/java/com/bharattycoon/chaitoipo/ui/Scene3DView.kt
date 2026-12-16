@@ -108,7 +108,7 @@ fun BharatScene3DView(
             )
         )
 
-        // Foreground asphalt road strip
+        // Foreground asphalt road strip + white painted queue lane
         childNodes += CubeNode(
             engine = filamentEngine,
             size = Size(18f, 0.28f, 3.2f),
@@ -120,6 +120,43 @@ fun BharatScene3DView(
                 reflectance = 0.1f
             )
         )
+        childNodes += CubeNode(
+            engine = filamentEngine,
+            size = Size(1.3f, 0.02f, 4.4f),
+            center = Position(0f, 0.015f, 3.6f),
+            materialInstance = materialLoader.createColorInstance(
+                color = Color(1f, 0.97f, 0.90f, 1f),
+                metallic = 0.0f,
+                roughness = 0.9f,
+                reflectance = 0.1f
+            )
+        )
+
+        // Surrounding Indian bazaar shophouses + colorful awnings for street backdrop
+        for (bx in listOf(-6.2f, 6.2f)) {
+            childNodes += CubeNode(
+                engine = filamentEngine,
+                size = Size(4.2f, 4.4f, 3.2f),
+                center = Position(bx, 2.2f, -7.8f),
+                materialInstance = materialLoader.createColorInstance(
+                    color = if (bx < 0f) Color(0.89f, 0.72f, 0.54f, 1f) else Color(0.84f, 0.64f, 0.45f, 1f),
+                    metallic = 0.0f,
+                    roughness = 0.85f,
+                    reflectance = 0.12f
+                )
+            )
+            childNodes += CubeNode(
+                engine = filamentEngine,
+                size = Size(3.6f, 0.22f, 1.1f),
+                center = Position(bx, 2.1f, -5.8f),
+                materialInstance = materialLoader.createColorInstance(
+                    color = if (bx < 0f) Color(0.06f, 0.46f, 0.56f, 1f) else Color(0.92f, 0.35f, 0.06f, 1f),
+                    metallic = 0.0f,
+                    roughness = 0.65f,
+                    reflectance = 0.2f
+                )
+            )
+        }
 
         // Hero zone canopy/building, brew station, serving counter
         safeModel(zone.heroModel, 3.4f, Position(0f, 0f, -2.5f))?.let { childNodes += it }
@@ -200,12 +237,18 @@ fun BharatScene3DView(
             engineController.tick(dt)
             val s = engineController.state
 
-            // Sync Founder transform + walk bob
+            // Sync Founder multi-axis procedural gait + idle breathing
             founderNode?.let { f ->
-                val isMoving = kotlin.math.hypot(engineController.joyX, engineController.joyY) > 0.1f && s.screen == GameScreen.PLAYING
-                val bobY = if (isMoving) kotlin.math.abs(sin(elapsedSec * 12f)) * 0.14f else 0f
-                f.position = Position(s.playerX, bobY, s.playerZ)
-                f.rotation = Rotation(0f, s.playerYawDeg, 0f)
+                val isMoving = s.playerMoving && s.screen == GameScreen.PLAYING
+                if (isMoving) {
+                    val phase = elapsedSec * 12f
+                    val step = kotlin.math.abs(sin(phase))
+                    f.position = Position(s.playerX, step * 0.14f, s.playerZ)
+                    f.rotation = Rotation(6f, s.playerYawDeg, sin(phase) * 4.5f)
+                } else {
+                    f.position = Position(s.playerX, 0f, s.playerZ)
+                    f.rotation = Rotation(0f, s.playerYawDeg, sin(elapsedSec * 1.4f) * 1.3f)
+                }
             }
 
             // Sync carried kulhad stack above founder hands
@@ -218,30 +261,32 @@ fun BharatScene3DView(
                 }
             }
 
-            // Smooth isometric follow camera (subtle orbit on Home screen)
+            // Fixed hero 3/4 isometric framing on Home screen (zero scrolling/orbiting) + smooth gameplay follow
             if (s.screen == GameScreen.HOME) {
-                val orbitX = sin(elapsedSec * 0.35f) * 3.0f
-                cameraNode.position = Position(orbitX, 10.5f, 11.5f)
-                cameraNode.lookAt(Position(0f, 0.6f, -0.5f))
+                cameraNode.position = Position(4.2f, 9.6f, 10.4f)
+                cameraNode.lookAt(Position(-0.2f, 0.8f, 0.0f))
             } else {
-                cameraNode.position = Position(s.playerX * 0.55f, 11.2f, s.playerZ * 0.45f + 11.2f)
+                cameraNode.position = Position(s.playerX * 0.55f + 2.5f, 11.2f, s.playerZ * 0.45f + 11.2f)
                 cameraNode.lookAt(Position(s.playerX * 0.55f, 0.4f, s.playerZ * 0.45f))
             }
 
-            // Sync Customer Pool
+            // Sync Customer Pool with procedural walking roll, pitch, and stride bounce
             var normalIdx = 0
             var vipUsed = false
             for (agent in s.customers) {
+                val bob = if (agent.isWalking) kotlin.math.abs(sin(agent.walkPhase)) * 0.13f else 0f
+                val rollDeg = if (agent.isWalking) sin(agent.walkPhase) * 4.5f else sin(agent.walkPhase * 0.5f) * 1.3f
+                val pitchDeg = if (agent.isWalking) 5.0f else 0f
                 if (agent.isVip && !vipUsed) {
                     vipPoolNode.value?.apply {
-                        position = Position(agent.x, 0f, agent.z)
-                        rotation = Rotation(0f, if (agent.leaving) 180f else 0f, 0f)
+                        position = Position(agent.x, bob, agent.z)
+                        rotation = Rotation(pitchDeg, agent.yawDeg, rollDeg)
                     }
                     vipUsed = true
                 } else if (normalIdx < customerPool.size) {
                     customerPool[normalIdx].apply {
-                        position = Position(agent.x, 0f, agent.z)
-                        rotation = Rotation(0f, if (agent.leaving) 180f else 0f, 0f)
+                        position = Position(agent.x, bob, agent.z)
+                        rotation = Rotation(pitchDeg, agent.yawDeg, rollDeg)
                     }
                     normalIdx++
                 }

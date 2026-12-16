@@ -124,12 +124,13 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Copy Audio & UI Icons into Flutter Assets
+      - name: Copy Audio, UI Icons & Shared 3D GLB Models into Flutter Assets
         run: |
-          rm -rf AB_testing/flutter_flame/assets
           mkdir -p AB_testing/flutter_flame/assets
+          rm -rf AB_testing/flutter_flame/assets/audio AB_testing/flutter_flame/assets/ui AB_testing/flutter_flame/assets/models
           cp -r assets/audio AB_testing/flutter_flame/assets/audio
           cp -r assets/ui AB_testing/flutter_flame/assets/ui
+          cp -r assets/models AB_testing/flutter_flame/assets/models
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4

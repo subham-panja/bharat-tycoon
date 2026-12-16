@@ -96,6 +96,9 @@ class CustomerNpc {
   double y;
   double targetX;
   double targetY;
+  List<(double, double)> waypoints;
+  double yawDeg;
+  bool isWalking;
   double patience;
   final double maxPatience;
   bool served;
@@ -109,6 +112,9 @@ class CustomerNpc {
     required this.y,
     required this.targetX,
     required this.targetY,
+    this.waypoints = const [],
+    this.yawDeg = 180,
+    this.isWalking = false,
     required this.patience,
     required this.maxPatience,
     this.served = false,
@@ -354,6 +360,8 @@ class TycoonState extends ChangeNotifier {
 
   double playerX = 0;
   double playerY = 120;
+  double playerYawDeg = 180;
+  bool playerMoving = false;
   int carriedItems = 0;
   int carryCapacity = 4;
   double brewProgress = 0;

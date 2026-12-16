@@ -45,56 +45,74 @@ class _HomeOverlay extends StatelessWidget {
         gradient: LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [Color(0xAA1A0E08), Color(0x331A0E08), Color(0xDD1A0E08)],
+          stops: [0.0, 0.25, 0.72, 1.0],
+          colors: [Color(0x661A0E08), Color(0x001A0E08), Color(0x001A0E08), Color(0xAA1A0E08)],
         ),
       ),
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 44),
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 34),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Column(
-            children: [
-              Image.asset('assets/ui/icons/icon_chai_kulhad.png', width: 82, height: 82),
-              const SizedBox(height: 10),
-              const Text(
-                'BHARAT TYCOON',
-                style: TextStyle(
-                  color: _marigold,
-                  fontSize: 34,
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: 1.5,
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
+            decoration: BoxDecoration(
+              color: const Color(0xE83B1D0F),
+              borderRadius: BorderRadius.circular(22),
+              border: Border.all(color: _marigold, width: 2.5),
+            ),
+            child: Column(
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Image.asset('assets/ui/icons/icon_chai_kulhad.png', width: 44, height: 44),
+                    const SizedBox(width: 10),
+                    const Text(
+                      'BHARAT TYCOON',
+                      style: TextStyle(
+                        color: _marigold,
+                        fontSize: 25,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 1.4,
+                      ),
+                    ),
+                  ],
                 ),
-              ),
-              const Text(
-                'CHAI TO IPO',
-                style: TextStyle(
-                  color: _cream,
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                  letterSpacing: 4,
+                const SizedBox(height: 6),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: _saffron,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Text(
+                    'CHAI TO IPO',
+                    style: TextStyle(
+                      color: _cream,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: 3,
+                    ),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 6),
-              const Text(
-                'Flutter + Flame Engine Edition',
-                style: TextStyle(color: Color(0xFFD8C2A8), fontSize: 12),
-              ),
-            ],
+              ],
+            ),
           ),
           Column(
             children: [
               SizedBox(
                 width: 260,
-                height: 56,
+                height: 58,
                 child: ElevatedButton(
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: _saffron,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                    backgroundColor: _emerald,
+                    side: const BorderSide(color: _marigold, width: 2),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
                   ),
                   onPressed: game.startPlay,
                   child: Text(
-                    s.customersServed > 0 ? 'CONTINUE EMPIRE' : 'PLAY NOW',
-                    style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w900),
+                    s.customersServed > 0 ? 'CONTINUE ▶' : 'PLAY ▶',
+                    style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w900, letterSpacing: 1.5),
                   ),
                 ),
               ),
@@ -103,11 +121,13 @@ class _HomeOverlay extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   OutlinedButton(
+                    style: OutlinedButton.styleFrom(backgroundColor: const Color(0xAA1F140E)),
                     onPressed: game.toggleBgm,
                     child: Text(s.bgmEnabled ? 'Music: ON' : 'Music: OFF', style: const TextStyle(color: _cream)),
                   ),
                   const SizedBox(width: 12),
                   OutlinedButton(
+                    style: OutlinedButton.styleFrom(backgroundColor: const Color(0xAA1F140E)),
                     onPressed: game.toggleSfx,
                     child: Text(s.sfxEnabled ? 'SFX: ON' : 'SFX: OFF', style: const TextStyle(color: _cream)),
                   ),

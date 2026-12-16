@@ -50,6 +50,8 @@ func _ready() -> void:
 	_build_interactive_stations()
 	_build_upgrade_pads()
 	_build_garage()
+	_spawn_customer(false, true)
+	_spawn_customer(false, true)
 	EventBus.vehicle_unlocked.connect(func(_t, _n): _refresh_garage())
 	EventBus.risk_event_started.connect(_on_risk_event_started)
 	EventBus.risk_event_ended.connect(_on_risk_event_ended)
@@ -67,6 +69,13 @@ func _process(delta: float) -> void:
 	_update_staff_automation(delta)
 	_update_cash_pickup()
 	_update_upgrade_pads(delta)
+
+	# Gentle procedural animation for hired staff workers
+	var t := Time.get_ticks_msec() * 0.004
+	for si in range(_staff_nodes.size()):
+		var sn := _staff_nodes[si]
+		sn.position.y = absf(sin(t + si * 1.3)) * 0.07
+		sn.rotation.z = sin(t + si * 1.3) * 0.045
 
 func _build_ground_plaza() -> void:
 	# Warm sunlit Indian sandstone street courtyard + road strip
@@ -91,7 +100,19 @@ func _build_ground_plaza() -> void:
 	ground.material_override = mat
 	add_child(ground)
 
-	# Roadside asphalt strip along front (+Z)
+	# Painted customer queue lane strip leading to serving counter
+	var lane := MeshInstance3D.new()
+	var lmesh := BoxMesh.new()
+	lmesh.size = Vector3(1.4, 0.02, 5.8)
+	lane.mesh = lmesh
+	lane.position = Vector3(1.4, 0.015, 4.1)
+	var lmat := StandardMaterial3D.new()
+	lmat.albedo_color = Color(1.0, 0.96, 0.88)
+	lmat.roughness = 0.9
+	lane.material_override = lmat
+	add_child(lane)
+
+	# Roadside asphalt strip along front (+Z) + curb
 	var road := MeshInstance3D.new()
 	var rmesh := BoxMesh.new()
 	rmesh.size = Vector3(24.0, 0.04, 4.4)
@@ -102,6 +123,30 @@ func _build_ground_plaza() -> void:
 	rmat.roughness = 0.92
 	road.material_override = rmat
 	add_child(road)
+
+	# Surrounding Indian bazaar shophouses for rich architectural backdrop
+	for i in [-2, -1, 1, 2]:
+		var house := MeshInstance3D.new()
+		var hbox := BoxMesh.new()
+		hbox.size = Vector3(4.8, 5.2, 4.2)
+		house.mesh = hbox
+		house.position = Vector3(i * 6.4, 2.6, -11.5)
+		var hmat := StandardMaterial3D.new()
+		hmat.albedo_color = Color(0.89, 0.73, 0.55) if (absi(i) % 2 == 1) else Color(0.82, 0.62, 0.44)
+		hmat.roughness = 0.85
+		house.material_override = hmat
+		add_child(house)
+
+		var awning := MeshInstance3D.new()
+		var amesh := BoxMesh.new()
+		amesh.size = Vector3(4.2, 0.2, 1.2)
+		awning.mesh = amesh
+		awning.position = Vector3(i * 6.4, 2.3, -9.0)
+		awning.rotation_degrees.x = 15.0
+		var amat := StandardMaterial3D.new()
+		amat.albedo_color = Color(0.06, 0.46, 0.56) if i < 0 else Color(0.90, 0.36, 0.08)
+		awning.material_override = amat
+		add_child(awning)
 
 func _build_zone_glb_props() -> void:
 	match zone_id:
@@ -218,26 +263,41 @@ func _update_customer_spawning(delta: float) -> void:
 		_spawn_timer = 2.6
 		_spawn_customer(false)
 
-func _spawn_customer(is_vip: bool) -> void:
+func _spawn_customer(is_vip: bool, instant_slot: bool = false) -> void:
 	var slot_idx := _find_free_queue_slot()
 	if slot_idx == -1:
 		return
 	var glb_path := "res://assets/models/characters/vip_politician.glb" if is_vip else "res://assets/models/characters/customer_base.glb"
-	var node := ModelLoader.instantiate_glb(glb_path, 1.85 if is_vip else 1.70, 180.0)
-	node.position = Vector3(randf_range(-3.0, 6.0), 0.0, 10.5)
+	var root := Node3D.new()
+	var model := ModelLoader.instantiate_glb(glb_path, 1.85 if is_vip else 1.70, 0.0)
+	root.add_child(model)
+	var slot_pos: Vector3 = QUEUE_SLOTS[slot_idx] as Vector3
+	var waypoints: Array[Vector3] = []
+	if instant_slot:
+		root.position = slot_pos
+		model.rotation.y = PI
+	else:
+		root.position = Vector3(-9.5, 0.0, 8.6)
+		waypoints = [
+			Vector3(1.4, 0.0, 8.6),
+			Vector3(1.4, 0.0, 7.2),
+			slot_pos,
+		]
 	var bubble := Label3D.new()
 	bubble.text = "VIP 5x CHAI!" if is_vip else "CHAI!"
 	bubble.font_size = 34
 	bubble.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	bubble.position = Vector3(0.0, 2.25, 0.0)
 	bubble.modulate = Color(1.0, 0.85, 0.2) if is_vip else Color(1.0, 0.96, 0.85)
-	node.add_child(bubble)
-	add_child(node)
+	root.add_child(bubble)
+	add_child(root)
 	_customers.append({
-		"node": node,
+		"node": root,
+		"visual": model,
+		"waypoints": waypoints,
 		"bubble": bubble,
 		"slot": slot_idx,
-		"state": "walking",
+		"state": "waiting" if instant_slot else "walking",
 		"is_vip": is_vip,
 		"patience": 26.0,
 		"bob_phase": randf() * TAU,
@@ -259,15 +319,21 @@ func _update_customers(delta: float) -> void:
 	while i >= 0:
 		var c: Dictionary = _customers[i]
 		var node: Node3D = c["node"]
-		var target: Vector3 = (QUEUE_SLOTS[c["slot"]] as Vector3) if c["state"] == "walking" else Vector3(11.0, 0.0, 10.2)
+		var visual: Node3D = c["visual"]
+		var wps: Array = c["waypoints"]
+		var target: Vector3 = (wps[0] as Vector3) if not wps.is_empty() else ((QUEUE_SLOTS[c["slot"]] as Vector3) if c["state"] == "walking" else Vector3(11.0, 0.0, 8.6))
 		if c["state"] in ["walking", "leaving"]:
 			var diff: Vector3 = target - node.position
 			diff.y = 0.0
 			if diff.length() < 0.25:
-				if c["state"] == "walking":
+				if wps.size() > 1:
+					wps.remove_at(0)
+				elif c["state"] == "walking":
+					wps.clear()
 					c["state"] = "waiting"
-					node.rotation.y = PI
-					node.position.y = 0.0
+					visual.rotation = Vector3(0.0, PI, 0.0)
+					visual.position.y = 0.0
+					visual.scale = Vector3.ONE
 				else:
 					node.queue_free()
 					_customers.remove_at(i)
@@ -276,13 +342,25 @@ func _update_customers(delta: float) -> void:
 			else:
 				var dir: Vector3 = diff.normalized()
 				node.position += dir * 3.4 * delta
-				node.rotation.y = atan2(dir.x, dir.z)
-				c["bob_phase"] += delta * 9.0
-				node.position.y = absf(sin(c["bob_phase"])) * 0.1
+				var target_yaw := atan2(dir.x, dir.z)
+				visual.rotation.y = lerp_angle(visual.rotation.y, target_yaw, 1.0 - exp(-12.0 * delta))
+				c["bob_phase"] += delta * 11.5
+				var step := absf(sin(c["bob_phase"]))
+				visual.position.y = step * 0.13
+				visual.rotation.z = sin(c["bob_phase"]) * 0.08
+				visual.rotation.x = 0.085
+				visual.scale = Vector3(1.0 + step * 0.04, 1.0 - step * 0.035, 1.0 + step * 0.04)
 		elif c["state"] == "waiting":
+			c["bob_phase"] += delta * 2.5
+			var breath := sin(c["bob_phase"]) * 0.022
+			visual.position.y = lerpf(visual.position.y, 0.0, 0.2)
+			visual.rotation.z = sin(c["bob_phase"] * 0.5) * 0.025
+			visual.rotation.x = 0.0
+			visual.scale = Vector3(1.0 - breath * 0.35, 1.0 + breath, 1.0 - breath * 0.35)
 			c["patience"] -= delta
 			if c["patience"] <= 0.0:
 				c["state"] = "leaving"
+				c["waypoints"] = [Vector3(3.0, 0.0, 8.6), Vector3(11.0, 0.0, 8.6)]
 				c["bubble"].text = "TOO SLOW!"
 				c["bubble"].modulate = Color(1.0, 0.35, 0.3)
 				AudioManager.play_sfx("sfx_customer_angry")
@@ -311,6 +389,7 @@ func _serve_next_waiting_customer(by_player: bool) -> bool:
 	for c in _customers:
 		if c["state"] == "waiting":
 			c["state"] = "leaving"
+			c["waypoints"] = [Vector3(3.0, 0.0, 8.6), Vector3(11.0, 0.0, 8.6)]
 			c["bubble"].text = "SHUKRIYA!"
 			c["bubble"].modulate = Color(0.45, 1.0, 0.55)
 			var vip_mult := 5.0 if c["is_vip"] else 1.0

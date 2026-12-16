@@ -197,7 +197,7 @@ export function createInitialEconomy(): EconomyState {
     staffSpeedRemaining: 0,
     festivalRemaining: 0,
     hasVipPass: false,
-    garageTier: 0,
+    garageTier: 1,
     chaisServed: 0,
     staffHired: 0,
     activeZoneId: 'zone_01_chai_tapri',

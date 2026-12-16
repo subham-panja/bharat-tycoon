@@ -3,7 +3,7 @@ extends Node
 
 var unlocked_zones: Array[String] = ["zone_01_chai_tapri"]
 var purchased_pads: Array[String] = []
-var garage_tier: int = 0  # 0: None, 1: Cycle, 2: Auto-Rickshaw, 3: Bullet Bike, 4: SUV, 5: Helicopter
+var garage_tier: int = 1  # 1: Cycle, 2: Auto-Rickshaw, 3: Bullet Bike, 4: SUV, 5: Helicopter
 var login_streak_day: int = 1
 var chais_served: int = 0
 var staff_hired_count: int = 0

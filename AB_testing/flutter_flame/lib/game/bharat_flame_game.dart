@@ -42,7 +42,7 @@ class BharatFlameGame extends FlameGame {
   BharatFlameGame({required this.state, required this.audio});
 
   @override
-  Color backgroundColor() => const Color(0xFF2B1C14);
+  Color backgroundColor() => const Color(0x00000000);
 
   @override
   Future<void> onLoad() async {
@@ -64,7 +64,12 @@ class BharatFlameGame extends FlameGame {
     );
     camera.viewport.add(joystick);
 
-    world.add(_CourtyardSceneComponent(this));
+    if (state.customers.isEmpty) {
+      _spawnCustomer(forceVip: false, instantSlot: true);
+      _spawnCustomer(forceVip: false, instantSlot: true);
+    }
+
+    world.add(_FloatingWorldLabelsComponent(this));
   }
 
   void startPlay() {
@@ -282,7 +287,7 @@ class BharatFlameGame extends FlameGame {
     state.addToast('Fresh Tapri Started!');
   }
 
-  void _spawnCustomer({required bool forceVip}) {
+  void _spawnCustomer({required bool forceVip, bool instantSlot = false}) {
     final used = state.customers.where((c) => !c.leaving).map((c) => c.slotIndex).toSet();
     int? free;
     for (var i = 0; i < queueSlots.length; i++) {
@@ -298,10 +303,13 @@ class BharatFlameGame extends FlameGame {
         id: _nextCustomerId++,
         slotIndex: free,
         isVip: forceVip,
-        x: 10,
-        y: 350,
+        x: instantSlot ? tx : -305,
+        y: instantSlot ? ty : 290,
         targetX: tx,
         targetY: ty,
+        waypoints: instantSlot ? [(tx, ty)] : [(0.0, 290.0), (tx, ty)],
+        yawDeg: instantSlot ? 180 : 90,
+        isWalking: !instantSlot,
         patience: forceVip ? 26 : 36,
         maxPatience: forceVip ? 26 : 36,
       ),
@@ -333,13 +341,14 @@ class BharatFlameGame extends FlameGame {
         ? Vector2.all(1.0)
         : Vector2.zero();
 
-    // Follow camera
+    // Fixed camera on Home Screen, gentle player follow in Playing
     final targetCam = state.phase == ScreenPhase.home
-        ? Vector2(sin(_elapsed * 0.45) * 45, 0)
+        ? Vector2.zero()
         : Vector2(state.playerX * 0.45, state.playerY * 0.45);
     camera.viewfinder.position.lerp(targetCam, min(1.0, step * 6.0));
 
     if (state.phase != ScreenPhase.playing || state.modal != ActiveModal.none) {
+      state.playerMoving = false;
       return;
     }
 
@@ -350,6 +359,10 @@ class BharatFlameGame extends FlameGame {
       final dir = joystick.relativeDelta;
       state.playerX = (state.playerX + dir.x * speed * step).clamp(-halfArena, halfArena);
       state.playerY = (state.playerY + dir.y * speed * step).clamp(-halfArena, halfArena);
+      state.playerYawDeg = atan2(dir.x, dir.y) * 180 / pi;
+      state.playerMoving = true;
+    } else {
+      state.playerMoving = false;
     }
 
     // 2. Brew Chai when near brass samovar
@@ -415,19 +428,28 @@ class BharatFlameGame extends FlameGame {
     var servedThisFrame = false;
     final toRemove = <CustomerNpc>[];
     for (final c in state.customers) {
-      final dx = c.targetX - c.x;
-      final dy = c.targetY - c.y;
-      final d = sqrt(dx * dx + dy * dy);
-      if (d > 4) {
+      final activeTarget = c.waypoints.isNotEmpty ? c.waypoints.first : (c.targetX, c.targetY);
+      final dx = activeTarget.$1 - c.x;
+      final dz = activeTarget.$2 - c.y;
+      final d = sqrt(dx * dx + dz * dz);
+      if (d > 6) {
         final mv = min(d, 135 * step);
         c.x += (dx / d) * mv;
-        c.y += (dy / d) * mv;
+        c.y += (dz / d) * mv;
+        c.yawDeg = atan2(dx, dz) * 180 / pi;
+        c.isWalking = true;
+      } else if (c.waypoints.length > 1) {
+        c.waypoints = c.waypoints.sublist(1);
+        c.isWalking = true;
+      } else {
+        c.isWalking = false;
+        if (!c.leaving) c.yawDeg = 180;
       }
       if (c.leaving) {
-        if (c.y > 370) toRemove.add(c);
+        if (c.x > 345) toRemove.add(c);
         continue;
       }
-      if (c.slotIndex == 0 && d < 22 && !servedThisFrame && distCounter < 110 && state.carriedItems > 0) {
+      if (c.slotIndex == 0 && d < 22 && c.waypoints.length <= 1 && !servedThisFrame && distCounter < 110 && state.carriedItems > 0) {
         state.carriedItems -= 1;
         servedThisFrame = true;
         state.customersServed += 1;
@@ -438,15 +460,19 @@ class BharatFlameGame extends FlameGame {
         _dropCash(payout);
         c.served = true;
         c.leaving = true;
-        c.targetX = 280;
-        c.targetY = 390;
+        c.waypoints = [(115.0, 290.0), (355.0, 290.0)];
+        c.targetX = 355;
+        c.targetY = 290;
+        c.isWalking = true;
       } else {
         c.patience -= step;
         if (c.patience <= 0) {
           audio.playSfx('sfx/sfx_customer_angry.ogg', volume: 0.6);
           c.leaving = true;
-          c.targetX = -280;
-          c.targetY = 390;
+          c.waypoints = [(115.0, 290.0), (355.0, 290.0)];
+          c.targetX = 355;
+          c.targetY = 290;
+          c.isWalking = true;
         }
       }
     }
@@ -460,6 +486,11 @@ class BharatFlameGame extends FlameGame {
       final (tx, ty) = queueSlots[min(i, queueSlots.length - 1)];
       waiting[i].targetX = tx;
       waiting[i].targetY = ty;
+      if (waiting[i].waypoints.length <= 1) {
+        waiting[i].waypoints = [(tx, ty)];
+      } else {
+        waiting[i].waypoints = [...waiting[i].waypoints.sublist(0, waiting[i].waypoints.length - 1), (tx, ty)];
+      }
     }
 
     // 5. Chai Master auto-serve
@@ -476,8 +507,10 @@ class BharatFlameGame extends FlameGame {
         _dropCash(payout);
         front.served = true;
         front.leaving = true;
-        front.targetX = 280;
-        front.targetY = 390;
+        front.waypoints = [(115.0, 290.0), (355.0, 290.0)];
+        front.targetX = 355;
+        front.targetY = 290;
+        front.isWalking = true;
       }
     }
 
@@ -579,207 +612,46 @@ class BharatFlameGame extends FlameGame {
   }
 }
 
-class _CourtyardSceneComponent extends Component {
+/// Draws crisp compact floating pad prices & brew progress over the live .glb 3D viewport
+class _FloatingWorldLabelsComponent extends Component {
   final BharatFlameGame game;
-  _CourtyardSceneComponent(this.game);
+  _FloatingWorldLabelsComponent(this.game);
 
   @override
   void render(Canvas canvas) {
     final s = game.state;
-    final zone = s.currentZone;
+    if (s.phase != ScreenPhase.playing) return;
 
-    // 1. Courtyard tiled Indian ground
-    final groundPaint = Paint()..color = Color(zone.groundHex);
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(const Rect.fromLTWH(-380, -340, 760, 700), const Radius.circular(28)),
-      groundPaint,
-    );
-
-    // Subtle tile grid lines
-    final tilePaint = Paint()
-      ..color = const Color(0x1F5D3A1A)
-      ..strokeWidth = 1.5;
-    for (double x = -360; x <= 360; x += 60) {
-      canvas.drawLine(Offset(x, -340), Offset(x, 320), tilePaint);
-    }
-    for (double y = -320; y <= 320; y += 60) {
-      canvas.drawLine(Offset(-380, y), Offset(380, y), tilePaint);
-    }
-
-    // 2. Indian street asphalt foreground with zebra dashes
-    canvas.drawRect(const Rect.fromLTWH(-440, 310, 880, 110), Paint()..color = const Color(0xFF33363D));
-    for (double x = -380; x <= 380; x += 72) {
-      canvas.drawRect(Rect.fromLTWH(x, 360, 38, 6), Paint()..color = const Color(0xFFFFD166));
+    // Compact price badges over locked upgrade pads
+    for (final pad in s.currentPads) {
+      if (pad.unlocked) continue;
+      final badgeRect = RRect.fromRectAndRadius(
+        Rect.fromCenter(center: Offset(pad.x, pad.y - 18), width: 92, height: 24),
+        const Radius.circular(8),
+      );
+      canvas.drawRRect(badgeRect, Paint()..color = const Color(0xCC1F140E));
+      canvas.drawRRect(
+        badgeRect,
+        Paint()
+          ..color = const Color(0xFFFFB703)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.4,
+      );
+      _drawLabel(canvas, '${formatINR(pad.remaining)} ↑', pad.x, pad.y - 18, const Color(0xFFFFB703));
     }
 
-    // 3. Status Garage pad & parked vehicle
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        const Rect.fromLTWH(BharatFlameGame.garageX - 58, BharatFlameGame.garageY - 38, 116, 76),
-        const Radius.circular(14),
-      ),
-      Paint()..color = const Color(0xFF4A3728),
-    );
-    _drawLabel(canvas, s.currentVehicle.name, BharatFlameGame.garageX, BharatFlameGame.garageY - 46, const Color(0xFFFFB703));
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        const Rect.fromLTWH(BharatFlameGame.garageX - 32, BharatFlameGame.garageY - 16, 64, 32),
-        const Radius.circular(10),
-      ),
-      Paint()..color = Color(s.currentVehicle.colorHex),
-    );
-
-    // 4. Main Zone Canopy + Brass Samovar Brew Station + Serving Counter
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(const Rect.fromLTWH(-150, -155, 300, 125), const Radius.circular(18)),
-      Paint()..color = Color(zone.roofHex),
-    );
-    _drawLabel(canvas, '${zone.name.toUpperCase()} • ${zone.city}', 0, -168, const Color(0xFFFFF8EE));
-
-    // Brass Samovar Brew Zone
-    canvas.drawCircle(
-      const Offset(BharatFlameGame.brewX, BharatFlameGame.brewY),
-      44,
-      Paint()..color = const Color(0x44FFB703),
-    );
-    canvas.drawCircle(
-      const Offset(BharatFlameGame.brewX, BharatFlameGame.brewY),
-      26,
-      Paint()..color = const Color(0xFFD99B00),
-    );
-    _drawLabel(canvas, 'BREW', BharatFlameGame.brewX, BharatFlameGame.brewY + 34, const Color(0xFFFFF8EE));
+    // Brew ring progress
     if (s.brewProgress > 0.01) {
       canvas.drawArc(
-        Rect.fromCircle(center: const Offset(BharatFlameGame.brewX, BharatFlameGame.brewY), radius: 34),
+        Rect.fromCircle(center: const Offset(BharatFlameGame.brewX, BharatFlameGame.brewY), radius: 36),
         -pi / 2,
         s.brewProgress * 2 * pi,
         false,
         Paint()
           ..color = const Color(0xFF22C55E)
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 6,
+          ..strokeWidth = 5,
       );
-    }
-
-    // Serving Counter
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(const Rect.fromLTWH(-72, -14, 144, 46), const Radius.circular(10)),
-      Paint()..color = const Color(0xFF6B3E26),
-    );
-    _drawLabel(canvas, 'SERVE ${zone.productName.toUpperCase()}', 0, 4, const Color(0xFFFFE5B4));
-
-    // 5. Glowing Floor Upgrade Pads / Unlocked Props & Staff
-    for (final pad in s.currentPads) {
-      if (!pad.unlocked) {
-        canvas.drawCircle(
-          Offset(pad.x, pad.y),
-          40,
-          Paint()..color = const Color(0x38138808),
-        );
-        canvas.drawCircle(
-          Offset(pad.x, pad.y),
-          40,
-          Paint()
-            ..color = const Color(0xFF22C55E)
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 3.5,
-        );
-        if (pad.progress > 0) {
-          canvas.drawArc(
-            Rect.fromCircle(center: Offset(pad.x, pad.y), radius: 40),
-            -pi / 2,
-            pad.progress * 2 * pi,
-            false,
-            Paint()
-              ..color = const Color(0xFFFFB703)
-              ..style = PaintingStyle.stroke
-              ..strokeWidth = 6,
-          );
-        }
-        _drawLabel(canvas, pad.label, pad.x, pad.y - 10, const Color(0xFFFFF8EE));
-        _drawLabel(canvas, formatINR(pad.remaining), pad.x, pad.y + 10, const Color(0xFFFFB703));
-      } else {
-        // Unlocked visual (Staff character or upgraded prop)
-        final isStaff = pad.kind.name.startsWith('staff');
-        canvas.drawCircle(
-          Offset(pad.x, pad.y),
-          22,
-          Paint()..color = isStaff ? const Color(0xFF138808) : const Color(0xFFD97706),
-        );
-        canvas.drawCircle(
-          Offset(pad.x, pad.y - 12),
-          11,
-          Paint()..color = isStaff ? const Color(0xFFD9A066) : const Color(0xFFFFD166),
-        );
-        _drawLabel(canvas, pad.label.replaceFirst('Hire ', ''), pad.x, pad.y + 30, const Color(0xFF9DF59C));
-      }
-    }
-
-    // 6. Risk Event Props (Diwali Arch / Investor Van)
-    if (s.riskEvent == RiskEventKind.festivalSurge) {
-      for (var i = 0; i < 8; i++) {
-        canvas.drawCircle(
-          Offset(-140 + i * 40, -158),
-          7,
-          Paint()..color = i.isEven ? const Color(0xFFFF6B00) : const Color(0xFFFFD166),
-        );
-      }
-    }
-    if (s.riskEvent == RiskEventKind.investorVan) {
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(const Rect.fromLTWH(-275, 290, 120, 56), const Radius.circular(12)),
-        Paint()..color = const Color(0xFF1D4ED8),
-      );
-      _drawLabel(canvas, 'INVESTOR VAN', -215, 315, Colors.white);
-    }
-
-    // 7. Physical Cash Stacks
-    for (final pile in s.cashPiles) {
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(Rect.fromCenter(center: Offset(pile.x, pile.y), width: 32, height: 18), const Radius.circular(4)),
-        Paint()..color = const Color(0xFF16A34A),
-      );
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(Rect.fromCenter(center: Offset(pile.x, pile.y - 5), width: 30, height: 14), const Radius.circular(4)),
-        Paint()..color = const Color(0xFF4ADE80),
-      );
-      _drawLabel(canvas, '₹', pile.x, pile.y - 5, const Color(0xFF064E3B));
-    }
-
-    // 8. NPC Customer Queue + Patience Bar + Chai Bubble
-    for (final c in s.customers) {
-      canvas.drawCircle(Offset(c.x, c.y + 10), 18, Paint()..color = const Color(0x33000000));
-      canvas.drawCircle(
-        Offset(c.x, c.y),
-        19,
-        Paint()..color = c.isVip ? const Color(0xFFFFD700) : const Color(0xFF2563EB),
-      );
-      canvas.drawCircle(Offset(c.x, c.y - 12), 11, Paint()..color = const Color(0xFFD99B66));
-      if (!c.leaving) {
-        final pct = (c.patience / c.maxPatience).clamp(0.0, 1.0);
-        canvas.drawRect(Rect.fromLTWH(c.x - 20, c.y - 34, 40, 5), Paint()..color = const Color(0xFF3F2E21));
-        canvas.drawRect(
-          Rect.fromLTWH(c.x - 20, c.y - 34, 40 * pct, 5),
-          Paint()..color = pct > 0.35 ? const Color(0xFF22C55E) : const Color(0xFFEF4444),
-        );
-        if (c.slotIndex == 0) {
-          _drawLabel(canvas, c.isVip ? 'VIP 5x!' : 'Chai!', c.x, c.y - 46, const Color(0xFFFFF8EE));
-        }
-      }
-    }
-
-    // 9. Indian Founder Character + Carried Kulhad Stack
-    canvas.drawCircle(Offset(s.playerX, s.playerY + 12), 20, Paint()..color = const Color(0x44000000));
-    canvas.drawCircle(Offset(s.playerX, s.playerY), 22, Paint()..color = const Color(0xFFFF6B00));
-    canvas.drawCircle(Offset(s.playerX, s.playerY - 14), 12, Paint()..color = const Color(0xFFD99B66));
-    if (s.carriedItems > 0) {
-      for (var i = 0; i < s.carriedItems; i++) {
-        canvas.drawCircle(
-          Offset(s.playerX + 18, s.playerY - 6 - i * 8),
-          7,
-          Paint()..color = const Color(0xFFC2410C),
-        );
-      }
     }
   }
 

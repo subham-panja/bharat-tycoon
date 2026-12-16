@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'game/audio_service.dart';
 import 'game/bharat_flame_game.dart';
 import 'game/tycoon_state.dart';
+import 'ui/glb_stage_view.dart';
 import 'ui/hud_overlays.dart';
 
 void main() {
@@ -48,6 +49,7 @@ class _BharatTycoonAppState extends State<BharatTycoonApp> {
       home: Scaffold(
         body: Stack(
           children: [
+            GlbStageView(state: _state),
             GameWidget(game: _game),
             BharatOverlays(game: _game),
           ],

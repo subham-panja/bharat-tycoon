@@ -40,8 +40,8 @@ class TycoonEngine(
     val brewZ = -2.2f
     val counterX = 0.0f
     val counterZ = 0.2f
-    val garageX = -6.0f
-    val garageZ = -4.2f
+    val garageX = -4.6f
+    val garageZ = -3.0f
     val worldHalfExtent = 7.2f
 
     private val queueSlots = listOf(
@@ -60,6 +60,8 @@ class TycoonEngine(
             padsByZone[z.id] = savedPads
         }
         state = state.copy(pads = padsByZone[state.activeZoneId] ?: emptyList())
+        spawnCustomer(forceVip = false, instantSlot = true)
+        spawnCustomer(forceVip = false, instantSlot = true)
         recomputeIncomePerSec()
     }
 
@@ -375,7 +377,8 @@ class TycoonEngine(
         var pz = state.playerZ
         var yaw = state.playerYawDeg
         val mag = hypot(joyX, joyY)
-        if (mag > 0.08f) {
+        val isMoving = mag > 0.08f
+        if (isMoving) {
             val nx = joyX / max(1f, mag)
             val nz = joyY / max(1f, mag)
             px = (px + nx * moveSpeed * dt).coerceIn(-worldHalfExtent, worldHalfExtent)
@@ -447,7 +450,7 @@ class TycoonEngine(
         var rupees = state.rupees
         var lifetime = state.lifetimeRevenue
 
-        val spawnInterval = if (riskType == RiskEventType.FESTIVAL_SURGE) 2.2f else 4.2f
+        val spawnInterval = if (riskType == RiskEventType.FESTIVAL_SURGE) 2.2f else 4.0f
         customerSpawnAccum += dt
         if (customerSpawnAccum >= spawnInterval && customers.count { !it.leaving } < queueSlots.size) {
             customerSpawnAccum = 0f
@@ -460,10 +463,13 @@ class TycoonEngine(
                         id = nextCustomerId++,
                         slotIndex = freeSlot,
                         isVip = false,
-                        x = 0.2f,
-                        z = 7.2f,
-                        targetX = tx,
-                        targetZ = tz,
+                        x = -6.8f,
+                        z = 6.4f,
+                        targetX = 0.0f,
+                        targetZ = 6.4f,
+                        waypoints = listOf(Pair(0.0f, 6.4f), Pair(tx, tz)),
+                        yawDeg = 90f,
+                        isWalking = true,
                         patience = 36f,
                         maxPatience = 36f
                     )
@@ -484,24 +490,46 @@ class TycoonEngine(
         val updatedCustomers = mutableListOf<CustomerAgent>()
         var servedThisFrame = false
         for (c in customers) {
-            val dx = c.targetX - c.x
-            val dz = c.targetZ - c.z
+            val wps = c.waypoints
+            val activeTarget = wps.firstOrNull() ?: Pair(c.targetX, c.targetZ)
+            val dx = activeTarget.first - c.x
+            val dz = activeTarget.second - c.z
             val d = hypot(dx, dz)
             var nx = c.x
             var nz = c.z
-            if (d > 0.08f) {
+            var nextWps = wps
+            var nextYaw = c.yawDeg
+            var walkingNow = false
+            var nextPhase = c.walkPhase
+            if (d > 0.14f) {
                 val step = min(d, 2.8f * dt)
                 nx += (dx / d) * step
                 nz += (dz / d) * step
+                nextYaw = Math.toDegrees(atan2(dx.toDouble(), dz.toDouble())).toFloat()
+                walkingNow = true
+                nextPhase += dt * 11.5f
+            } else if (wps.size > 1) {
+                nextWps = wps.drop(1)
+                walkingNow = true
+                nextPhase += dt * 11.5f
+            } else if (!c.leaving) {
+                nextYaw = 180f
+                nextPhase += dt * 2.5f
             }
+
             if (c.leaving) {
-                if (nz < 7.6f) {
-                    updatedCustomers.add(c.copy(x = nx, z = nz))
+                if (nx < 7.8f && nz < 7.6f) {
+                    updatedCustomers.add(
+                        c.copy(
+                            x = nx, z = nz, waypoints = nextWps,
+                            yawDeg = nextYaw, isWalking = walkingNow, walkPhase = nextPhase
+                        )
+                    )
                 }
                 continue
             }
 
-            val atFront = c.slotIndex == 0 && d < 0.45f
+            val atFront = c.slotIndex == 0 && d < 0.45f && nextWps.size <= 1
             if (atFront && !servedThisFrame && distCounter < 2.2f && carried > 0) {
                 carried -= 1
                 servedThisFrame = true
@@ -516,14 +544,34 @@ class TycoonEngine(
                         amount = payout
                     )
                 )
-                updatedCustomers.add(c.copy(x = nx, z = nz, served = true, leaving = true, targetX = 5.5f, targetZ = 7.8f))
+                updatedCustomers.add(
+                    c.copy(
+                        x = nx, z = nz, served = true, leaving = true,
+                        targetX = 7.9f, targetZ = 6.4f,
+                        waypoints = listOf(Pair(2.6f, 6.4f), Pair(7.9f, 6.4f)),
+                        isWalking = true, walkPhase = nextPhase
+                    )
+                )
             } else {
                 val nextPatience = c.patience - dt
                 if (nextPatience <= 0f) {
                     sound.playSfx("audio/sfx/sfx_customer_angry.ogg", 0.65f)
-                    updatedCustomers.add(c.copy(x = nx, z = nz, leaving = true, targetX = -5.5f, targetZ = 7.8f))
+                    updatedCustomers.add(
+                        c.copy(
+                            x = nx, z = nz, leaving = true,
+                            targetX = 7.9f, targetZ = 6.4f,
+                            waypoints = listOf(Pair(2.6f, 6.4f), Pair(7.9f, 6.4f)),
+                            isWalking = true, walkPhase = nextPhase
+                        )
+                    )
                 } else {
-                    updatedCustomers.add(c.copy(x = nx, z = nz, patience = nextPatience))
+                    updatedCustomers.add(
+                        c.copy(
+                            x = nx, z = nz, patience = nextPatience,
+                            waypoints = nextWps, yawDeg = nextYaw,
+                            isWalking = walkingNow, walkPhase = nextPhase
+                        )
+                    )
                 }
             }
         }
@@ -534,7 +582,8 @@ class TycoonEngine(
             if (c.leaving) c else {
                 val newIdx = waiting.indexOfFirst { it.id == c.id }.coerceAtLeast(0)
                 val (tx, tz) = queueSlots[newIdx.coerceAtMost(queueSlots.lastIndex)]
-                c.copy(slotIndex = newIdx, targetX = tx, targetZ = tz)
+                val nextWps = if (c.waypoints.size <= 1) listOf(Pair(tx, tz)) else c.waypoints.dropLast(1) + Pair(tx, tz)
+                c.copy(slotIndex = newIdx, targetX = tx, targetZ = tz, waypoints = nextWps)
             }
         }.toMutableList()
 
@@ -557,7 +606,14 @@ class TycoonEngine(
                             amount = payout
                         )
                     )
-                    finalCustomers[frontIdx] = fc.copy(served = true, leaving = true, targetX = 5.5f, targetZ = 7.8f)
+                    finalCustomers[frontIdx] = fc.copy(
+                        served = true,
+                        leaving = true,
+                        targetX = 7.9f,
+                        targetZ = 6.4f,
+                        waypoints = listOf(Pair(2.6f, 6.4f), Pair(7.9f, 6.4f)),
+                        isWalking = true
+                    )
                 }
             }
         }
@@ -640,6 +696,7 @@ class TycoonEngine(
             playerX = px,
             playerZ = pz,
             playerYawDeg = yaw,
+            playerMoving = isMoving,
             carriedItems = carried,
             carryCapacity = carryCap,
             brewProgress = brewProg,
@@ -662,7 +719,7 @@ class TycoonEngine(
         }
     }
 
-    private fun spawnCustomer(forceVip: Boolean) {
+    private fun spawnCustomer(forceVip: Boolean, instantSlot: Boolean = false) {
         val usedSlots = state.customers.filter { !it.leaving }.map { it.slotIndex }.toSet()
         val freeSlot = queueSlots.indices.firstOrNull { !usedSlots.contains(it) } ?: return
         val (tx, tz) = queueSlots[freeSlot]
@@ -670,10 +727,13 @@ class TycoonEngine(
             id = nextCustomerId++,
             slotIndex = freeSlot,
             isVip = forceVip,
-            x = 0.0f,
-            z = 6.8f,
+            x = if (instantSlot) tx else -6.8f,
+            z = if (instantSlot) tz else 6.4f,
             targetX = tx,
             targetZ = tz,
+            waypoints = if (instantSlot) listOf(Pair(tx, tz)) else listOf(Pair(0.0f, 6.4f), Pair(tx, tz)),
+            yawDeg = if (instantSlot) 180f else 90f,
+            isWalking = !instantSlot,
             patience = if (forceVip) 26f else 36f,
             maxPatience = if (forceVip) 26f else 36f
         )

@@ -20,7 +20,7 @@ test('formatINR formats rupees, K, Lakhs, and Crores accurately', () => {
 
 test('global income multiplier stacks equity, 2x boost, festival, and garage tiers', () => {
   const s = createInitialEconomy();
-  assert.equal(getGlobalIncomeMultiplier(s), 1);
+  assert.equal(getGlobalIncomeMultiplier(s), 1.05);
   s.founderEquityPct = 10; // 2.5x
   s.boost2xRemaining = 300; // 2x
   s.festivalRemaining = 30; // 2x

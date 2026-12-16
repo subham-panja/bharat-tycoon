@@ -49,12 +49,18 @@ func _physics_process(delta: float) -> void:
 		var target_yaw := atan2(velocity.x, velocity.z)
 		visual_pivot.rotation.y = lerp_angle(visual_pivot.rotation.y, target_yaw, 1.0 - exp(-rotation_speed * delta))
 		_distance_traveled += horiz_speed * delta
-		var bob := absf(sin(_distance_traveled * 4.8))
+		var phase := _distance_traveled * 5.2
+		var bob := absf(sin(phase))
 		visual_pivot.position.y = bob * 0.14
-		visual_pivot.scale = Vector3(1.0 + bob * 0.05, 1.0 - bob * 0.05, 1.0 + bob * 0.05)
+		visual_pivot.rotation.z = sin(phase) * 0.085
+		visual_pivot.rotation.x = 0.095
+		visual_pivot.scale = Vector3(1.0 + bob * 0.045, 1.0 - bob * 0.04, 1.0 + bob * 0.045)
 	else:
+		var breath := sin(Time.get_ticks_msec() * 0.0028) * 0.025
 		visual_pivot.position.y = lerpf(visual_pivot.position.y, 0.0, 1.0 - exp(-12.0 * delta))
-		visual_pivot.scale = visual_pivot.scale.lerp(Vector3.ONE, 1.0 - exp(-12.0 * delta))
+		visual_pivot.rotation.z = lerpf(visual_pivot.rotation.z, sin(Time.get_ticks_msec() * 0.0014) * 0.02, 1.0 - exp(-10.0 * delta))
+		visual_pivot.rotation.x = lerpf(visual_pivot.rotation.x, 0.0, 1.0 - exp(-10.0 * delta))
+		visual_pivot.scale = visual_pivot.scale.lerp(Vector3(1.0 - breath * 0.4, 1.0 + breath, 1.0 - breath * 0.4), 1.0 - exp(-12.0 * delta))
 
 func try_pickup_item(item_id: String) -> bool:
 	if carried_items.size() >= max_carry_capacity:

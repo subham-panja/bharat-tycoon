@@ -106,74 +106,93 @@ private fun HomeMenuOverlay(engine: TycoonEngine, s: GameSnapshot) {
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    listOf(Color(0x991A0E08), Color(0x331A0E08), Color(0xCC1A0E08))
+                    listOf(Color(0x661A0E08), Color(0x001A0E08), Color(0x001A0E08), Color(0xAA1A0E08))
                 )
             )
-            .padding(24.dp)
+            .padding(horizontal = 24.dp, vertical = 28.dp)
     ) {
         Column(
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .padding(top = 48.dp),
+                .padding(top = 18.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            AssetIcon("ui/icons/icon_chai_kulhad.png", "Chai Kulhad", 76.dp)
-            Spacer(Modifier.height(10.dp))
-            Text(
-                text = "BHARAT TYCOON",
-                color = Marigold,
-                fontSize = 34.sp,
-                fontWeight = FontWeight.ExtraBold,
-                letterSpacing = 1.5.sp
-            )
-            Text(
-                text = "CHAI TO IPO",
-                color = CreamText,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 4.sp
-            )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = "Kotlin + Filament 3D Native Edition",
-                color = Color(0xFFD8C2A8),
-                fontSize = 12.sp
-            )
+            Column(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(Color(0xE83B1D0F))
+                    .border(2.5.dp, Marigold, RoundedCornerShape(22.dp))
+                    .padding(horizontal = 24.dp, vertical = 14.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    AssetIcon("ui/icons/icon_chai_kulhad.png", "Chai Kulhad", 44.dp)
+                    Text(
+                        text = "BHARAT TYCOON",
+                        color = Marigold,
+                        fontSize = 26.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 1.4.sp
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Saffron)
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = "CHAI TO IPO",
+                        color = CreamText,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 3.sp
+                    )
+                }
+            }
         }
 
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = 36.dp)
+                .padding(bottom = 26.dp)
                 .fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Button(
                 onClick = { engine.startPlay() },
-                colors = ButtonDefaults.buttonColors(containerColor = Saffron),
-                shape = RoundedCornerShape(16.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Emerald),
+                shape = RoundedCornerShape(18.dp),
                 modifier = Modifier
-                    .fillMaxWidth(0.78f)
-                    .height(58.dp)
+                    .fillMaxWidth(0.76f)
+                    .height(60.dp)
+                    .border(2.dp, Marigold, RoundedCornerShape(18.dp))
             ) {
                 Text(
-                    text = if (s.customersServed > 0) "CONTINUE EMPIRE" else "PLAY NOW",
-                    fontSize = 18.sp,
+                    text = if (s.customersServed > 0) "CONTINUE ▶" else "PLAY ▶",
+                    fontSize = 22.sp,
                     fontWeight = FontWeight.ExtraBold,
-                    color = Color.White
+                    color = Color.White,
+                    letterSpacing = 1.5.sp
                 )
             }
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedButton(
                     onClick = { engine.toggleBgm() },
-                    shape = RoundedCornerShape(12.dp)
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(containerColor = Color(0xAA1F140E))
                 ) {
                     Text(if (s.bgmEnabled) "Music: ON" else "Music: OFF", color = CreamText)
                 }
                 OutlinedButton(
                     onClick = { engine.toggleSfx() },
-                    shape = RoundedCornerShape(12.dp)
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(containerColor = Color(0xAA1F140E))
                 ) {
                     Text(if (s.sfxEnabled) "SFX: ON" else "SFX: OFF", color = CreamText)
                 }

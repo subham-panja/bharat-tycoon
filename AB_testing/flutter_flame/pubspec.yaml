@@ -12,6 +12,7 @@ dependencies:
   flame: ^1.22.0
   flame_audio: ^2.10.6
   shared_preferences: ^2.3.3
+  webview_flutter: ^4.10.0
 
 dev_dependencies:
   flutter_test:
@@ -24,3 +25,12 @@ flutter:
     - assets/audio/bgm/
     - assets/audio/sfx/
     - assets/ui/icons/
+    - assets/web3d/
+    - assets/models/characters/
+    - assets/models/props/
+    - assets/models/vehicles/
+    - assets/models/zones/tapri/
+    - assets/models/zones/kirana/
+    - assets/models/zones/surat/
+    - assets/models/zones/bengaluru/
+    - assets/models/zones/ipo/
