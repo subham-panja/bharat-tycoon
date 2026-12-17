@@ -293,8 +293,8 @@ func _build_zone_glb_props() -> void:
 		"zone_05_dalal_street_ipo":
 			_place_glb("res://assets/models/zones/ipo/ipo_rotunda.glb", Vector3(0.0, 0.0, -6.2), 5.6, 0.0)
 			_add_static_collider(Vector3(0.0, 1.0, -6.2), Vector3(6.2, 2.0, 2.1))
-			_place_glb("res://assets/models/zones/ipo/led_ticker.glb", Vector3(0.0, 3.8, -3.5), 1.2, 0.0)
-			_place_glb("res://assets/models/zones/ipo/ipo_bell.glb", Vector3(0.0, 0.0, -1.6), 2.4, 0.0)
+			_place_glb("res://assets/models/zones/ipo/led_ticker.glb", Vector3(0.0, 3.65, -3.72), 1.2, 0.0)
+			_place_glb("res://assets/models/zones/ipo/ipo_bell.glb", Vector3(0.0, 0.35, -1.6), 2.4, 0.0)
 			_add_static_collider(Vector3(0.0, 1.0, -1.6), Vector3(2.0, 2.0, 2.0))
 			_place_glb("res://assets/models/zones/ipo/bull_statue.glb", Vector3(-4.5, 0.0, 2.4), 1.9, 35.0)
 			_add_static_collider(Vector3(-4.5, 1.0, 2.4), Vector3(2.3, 2.0, 2.1))
@@ -310,36 +310,53 @@ func _build_zone_glb_props() -> void:
 func _build_stage_architecture() -> void:
 	match zone_id:
 		"zone_01_chai_tapri":
-			# Brick hearth pedestal under samovar kettle + warm fire glow
+			# Brick hearth pedestal + glowing charcoal ember under samovar kettle
 			_add_box_mesh(Vector3(-2.6, 0.28, -2.8), Vector3(1.5, 0.56, 1.5), Color(0.55, 0.24, 0.14), 0.88)
+			_add_box_mesh(Vector3(-2.6, 0.58, -2.8), Vector3(0.85, 0.08, 0.85), Color(0.98, 0.44, 0.08), 0.6, Color(1.0, 0.48, 0.10), 1.2)
 			var fire := OmniLight3D.new()
 			fire.light_color = Color(1.0, 0.58, 0.18)
 			fire.light_energy = 1.6
 			fire.omni_range = 4.2
 			fire.position = Vector3(-2.6, 0.95, -2.6)
 			add_child(fire)
-			# Saffron & cream striped awning slats over tapri stall
-			for idx in range(7):
-				var col := Color(0.95, 0.45, 0.08) if (idx % 2 == 0) else Color(0.99, 0.94, 0.82)
-				var slat := _add_box_mesh(Vector3(-2.4 + idx * 0.8, 2.85, -2.2), Vector3(0.78, 0.1, 2.3), col, 0.72)
-				slat.rotation_degrees.x = 12.0
+			# Timber counter base, colorful biscuit jars, chalkboard stand, and marigold toran along canopy fascia
+			_add_box_mesh(Vector3(0.3, 0.46, -2.5), Vector3(3.4, 0.92, 1.1), Color(0.46, 0.24, 0.11), 0.78)
+			_add_box_mesh(Vector3(-0.35, 1.08, -2.35), Vector3(0.24, 0.34, 0.24), Color(0.86, 0.16, 0.16), 0.45)
+			_add_box_mesh(Vector3(0.0, 1.06, -2.35), Vector3(0.24, 0.30, 0.24), Color(0.96, 0.72, 0.12), 0.45)
+			_add_box_mesh(Vector3(0.95, 1.07, -2.35), Vector3(0.24, 0.32, 0.24), Color(0.10, 0.62, 0.30), 0.45)
+			_add_box_mesh(Vector3(-3.4, 0.48, -1.2), Vector3(0.70, 0.95, 0.12), Color(0.10, 0.16, 0.13), 0.85)
+			_add_box_mesh(Vector3(2.8, 0.24, -1.9), Vector3(0.55, 0.48, 0.55), Color(0.72, 0.35, 0.18), 0.82)
+			for mi in range(-4, 5):
+				var mcol := Color(0.98, 0.56, 0.08) if (absi(mi) % 2 == 0) else Color(0.99, 0.82, 0.14)
+				_add_box_mesh(Vector3(mi * 0.48, 2.55, -2.05), Vector3(0.26, 0.22, 0.18), mcol, 0.7)
 		"zone_02_kirana_store":
-			# Open cutaway turquoise & cream Kirana walls + striped awning + glowing glass cooler
+			# Open cutaway turquoise & cream Kirana walls + stocked 3-tier masala shelves + snack sachet strips + cooler
 			_add_box_mesh(Vector3(0.0, 1.6, -5.6), Vector3(9.4, 3.2, 0.35), Color(0.96, 0.91, 0.79), 0.85)
 			_add_box_mesh(Vector3(-4.55, 1.6, -3.5), Vector3(0.35, 3.2, 4.2), Color(0.08, 0.56, 0.62), 0.80)
 			_add_box_mesh(Vector3(4.55, 1.6, -3.5), Vector3(0.35, 3.2, 4.2), Color(0.08, 0.56, 0.62), 0.80)
 			_add_static_collider(Vector3(-4.55, 1.0, -3.5), Vector3(0.6, 2.0, 4.2))
 			_add_static_collider(Vector3(4.55, 1.0, -3.5), Vector3(0.6, 2.0, 4.2))
+			for sy in [0.85, 1.55, 2.25]:
+				_add_box_mesh(Vector3(0.0, sy, -5.2), Vector3(5.6, 0.10, 0.55), Color(0.48, 0.25, 0.12), 0.8)
+				for ji in range(-3, 4):
+					var jcol := Color(0.92, 0.24, 0.16) if ((ji + 10) % 3 == 0) else (Color(0.96, 0.76, 0.12) if ((ji + 10) % 3 == 1) else Color(0.10, 0.64, 0.34))
+					_add_box_mesh(Vector3(ji * 0.74, sy + 0.24, -5.2), Vector3(0.36, 0.38, 0.30), jcol, 0.5)
 			for idx in range(8):
 				var col := Color(0.06, 0.52, 0.60) if (idx % 2 == 0) else Color(0.98, 0.92, 0.80)
 				var slat := _add_box_mesh(Vector3(-3.15 + idx * 0.9, 3.25, -1.8), Vector3(0.88, 0.12, 2.0), col, 0.7)
 				slat.rotation_degrees.x = 14.0
+			for px in [-4.35, 4.35]:
+				for pi in range(4):
+					var pcol := Color(0.98, 0.36, 0.12) if (pi % 2 == 0) else Color(0.99, 0.84, 0.14)
+					_add_box_mesh(Vector3(px, 2.25 - pi * 0.36, -1.5), Vector3(0.28, 0.28, 0.12), pcol, 0.65)
 			var cooler := _add_box_mesh(Vector3(4.0, 1.05, -2.6), Vector3(0.9, 2.1, 0.9), Color(0.55, 0.90, 0.98), 0.25, Color(0.2, 0.75, 0.95), 0.45)
 			cooler.name = "LassiCooler"
 		"zone_03_surat_textile":
-			# Sandstone colonnade pillars + spinning gold-trimmed loom flywheel + silk banners
+			# Sandstone colonnade pillars + header architrave + spinning flywheel + Banarasi silk + emerald banker's lamp
 			for px in [-5.2, -2.6, 2.6, 5.2]:
 				_add_box_mesh(Vector3(px, 2.1, -5.8), Vector3(0.65, 4.2, 0.65), Color(0.87, 0.68, 0.46), 0.82)
+			_add_box_mesh(Vector3(0.0, 4.15, -5.8), Vector3(11.2, 0.55, 0.75), Color(0.84, 0.58, 0.36), 0.80)
+			_add_box_mesh(Vector3(-3.2, 1.05, -2.2), Vector3(1.3, 0.08, 1.5), Color(0.78, 0.10, 0.44), 0.65)
 			var loom_wheel := Node3D.new()
 			loom_wheel.position = Vector3(-3.2, 1.35, -1.25)
 			add_child(loom_wheel)
@@ -363,13 +380,24 @@ func _build_stage_architecture() -> void:
 				var bx := -3.8 if idx == 0 else 3.8
 				var bcol := Color(0.86, 0.18, 0.36) if idx == 0 else Color(0.95, 0.58, 0.08)
 				_add_box_mesh(Vector3(bx, 2.6, -5.45), Vector3(1.1, 2.6, 0.08), bcol, 0.75)
+			# Emerald banker's lamp & folded silk rolls on wholesale desk
+			_add_box_mesh(Vector3(0.8, 0.96, -1.2), Vector3(0.28, 0.26, 0.22), Color(0.08, 0.72, 0.38), 0.35, Color(0.10, 0.75, 0.35), 0.75)
+			_add_box_mesh(Vector3(1.6, 0.92, -1.2), Vector3(0.48, 0.18, 0.34), Color(0.96, 0.76, 0.16), 0.55)
 		"zone_04_bengaluru_tech":
-			# Cyan-tinted glass atrium wall + blinking server rack LED strips + cyber plaza trim
+			# 3-story cutaway cyan-tinted glass atrium + mullions + rooftop solar + painted helipad + EV charger + LEDs
 			var glass := _add_box_mesh(Vector3(0.0, 2.4, -6.6), Vector3(11.6, 4.8, 0.28), Color(0.24, 0.72, 0.92), 0.15, Color(0.10, 0.52, 0.85), 0.35)
 			var gmat := glass.material_override as StandardMaterial3D
 			if gmat:
 				gmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 				gmat.albedo_color.a = 0.68
+			_add_box_mesh(Vector3(0.0, 2.1, -5.7), Vector3(11.4, 0.22, 1.8), Color(0.84, 0.90, 0.95), 0.4)
+			_add_box_mesh(Vector3(0.0, 3.85, -5.6), Vector3(11.4, 0.22, 1.6), Color(0.08, 0.74, 0.92), 0.3)
+			for mx in [-4.5, -1.5, 1.5, 4.5]:
+				_add_box_mesh(Vector3(mx, 2.4, -6.3), Vector3(0.18, 4.8, 0.32), Color(0.58, 0.74, 0.86), 0.45)
+			for si in range(-2, 1):
+				_add_box_mesh(Vector3(si * 1.9 - 1.2, 4.9, -5.8), Vector3(1.5, 0.10, 0.95), Color(0.08, 0.22, 0.46), 0.25)
+			# EV charger pillar beside SUV bay
+			_add_box_mesh(Vector3(-5.5, 0.72, -3.5), Vector3(0.32, 1.45, 0.32), Color(0.12, 0.78, 0.44), 0.35, Color(0.15, 0.85, 0.45), 0.5)
 			for row in range(4):
 				var lmat := StandardMaterial3D.new()
 				var c := Color(0.15, 0.95, 0.55) if (row % 2 == 0) else Color(0.18, 0.82, 1.0)
@@ -386,18 +414,32 @@ func _build_stage_architecture() -> void:
 				add_child(strip)
 				_led_mats.append(lmat)
 		"zone_05_dalal_street_ipo":
-			# Sandstone colonnade pillars
+			# Sandstone colonnade pillars + gold capitals + cyan heritage windows
+			for wx in [-4.5, -1.6, 1.6, 4.5]:
+				_add_box_mesh(Vector3(wx, 2.35, -7.2), Vector3(1.05, 1.85, 0.14), Color(0.20, 0.68, 0.88), 0.3, Color(0.12, 0.52, 0.74), 0.4)
 			for px in [-6.0, -3.2, 3.2, 6.0]:
 				_add_box_mesh(Vector3(px, 2.4, -6.8), Vector3(0.75, 4.8, 0.75), Color(0.88, 0.74, 0.54), 0.80)
-			# Narrow Crimson Velvet Red Carpet leading up center aisle (width 1.85m, avoids overlap)
+				_add_box_mesh(Vector3(px, 4.88, -6.8), Vector3(0.95, 0.24, 0.95), Color(0.94, 0.74, 0.18), 0.35)
+			# Narrow Crimson Velvet Red Carpet leading up center aisle + velvet drape bars
 			_add_box_mesh(Vector3(0.0, 0.025, 2.4), Vector3(1.85, 0.03, 9.2), Color(0.68, 0.08, 0.12), 0.85)
-			# Gold stanchion bollards flanking the red carpet
-			for sz in [-1.0, 1.4, 3.8, 6.2]:
+			var stanchion_z := [-1.0, 1.4, 3.8, 6.2]
+			for sz in stanchion_z:
 				for sx in [-1.05, 1.05]:
 					_add_box_mesh(Vector3(sx, 0.42, sz), Vector3(0.12, 0.84, 0.12), Color(0.95, 0.76, 0.18), 0.30, Color(0.9, 0.7, 0.15), 0.2)
+			for si in range(stanchion_z.size() - 1):
+				var mid_z: float = (stanchion_z[si] + stanchion_z[si + 1]) * 0.5
+				var span: float = stanchion_z[si + 1] - stanchion_z[si]
+				for sx in [-1.05, 1.05]:
+					_add_box_mesh(Vector3(sx, 0.68, mid_z), Vector3(0.08, 0.08, span), Color(0.76, 0.08, 0.16), 0.7)
+			# Crimson-trimmed IPO Bell Dais & Heritage street lamps
+			_add_box_mesh(Vector3(0.0, 0.175, -1.6), Vector3(2.2, 0.35, 1.6), Color(0.86, 0.79, 0.68), 0.75)
+			_add_box_mesh(Vector3(0.0, 0.36, -1.6), Vector3(1.85, 0.05, 1.25), Color(0.70, 0.08, 0.14), 0.80)
+			for lx in [-5.8, 5.8]:
+				_add_box_mesh(Vector3(lx, 1.45, 4.1), Vector3(0.18, 2.9, 0.18), Color(0.15, 0.18, 0.22), 0.5)
+				_add_box_mesh(Vector3(lx, 3.05, 4.1), Vector3(0.42, 0.42, 0.42), Color(1.0, 0.90, 0.52), 0.3, Color(1.0, 0.85, 0.40), 1.1)
 			# Animated Swaying Bronze Bell Pendant above IPO bell dais
 			_bell_pivot = Node3D.new()
-			_bell_pivot.position = Vector3(0.0, 2.75, -1.6)
+			_bell_pivot.position = Vector3(0.0, 2.95, -1.6)
 			add_child(_bell_pivot)
 			var bell_body := MeshInstance3D.new()
 			var bcone := CylinderMesh.new()
@@ -415,12 +457,12 @@ func _build_stage_architecture() -> void:
 			gmat.emission_energy_multiplier = 0.25
 			bell_body.material_override = gmat
 			_bell_pivot.add_child(bell_body)
-			# BSE Obsidian-and-Emerald Scrolling LED Stock Ticker
-			_add_box_mesh(Vector3(0.0, 4.35, -4.15), Vector3(8.4, 0.85, 0.35), Color(0.05, 0.08, 0.08), 0.45)
+			# BSE Obsidian-and-Emerald Scrolling LED Stock Ticker (clear of rotunda dome)
+			_add_box_mesh(Vector3(0.0, 4.35, -3.72), Vector3(8.4, 0.85, 0.35), Color(0.05, 0.08, 0.08), 0.45)
 			_ticker_lbl = Label3D.new()
 			_ticker_lbl.text = TICKER_TEXT.substr(0, 34)
 			_ticker_lbl.font_size = 44
-			_ticker_lbl.position = Vector3(0.0, 4.35, -3.95)
+			_ticker_lbl.position = Vector3(0.0, 4.35, -3.50)
 			_ticker_lbl.modulate = Color(0.25, 1.0, 0.48)
 			_ticker_lbl.outline_size = 6
 			add_child(_ticker_lbl)

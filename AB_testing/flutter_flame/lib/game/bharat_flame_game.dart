@@ -9,7 +9,8 @@ class BharatFlameGame extends FlameGame {
   final TycoonState state;
   final AudioService audio;
 
-  late final JoystickComponent joystick;
+  double _joyX = 0;
+  double _joyY = 0;
 
   double _spawnAccum = 0;
   double _autoServeAccum = 0;
@@ -51,20 +52,6 @@ class BharatFlameGame extends FlameGame {
     await audio.init();
     await state.loadSave();
 
-    // Native Flame floating joystick docked bottom-left
-    joystick = JoystickComponent(
-      knob: CircleComponent(
-        radius: 26,
-        paint: Paint()..color = const Color(0xFFFF6B00),
-      ),
-      background: CircleComponent(
-        radius: 60,
-        paint: Paint()..color = const Color(0x661F140E),
-      ),
-      margin: const EdgeInsets.only(left: 26, bottom: 96),
-    );
-    camera.viewport.add(joystick);
-
     if (state.customers.isEmpty) {
       _spawnCustomer(forceVip: false, instantSlot: true);
       _spawnCustomer(forceVip: false, instantSlot: true);
@@ -85,8 +72,15 @@ class BharatFlameGame extends FlameGame {
     state.notifyHud();
   }
 
+  void setJoystickVector(double dx, double dy) {
+    _joyX = dx.clamp(-1.0, 1.0);
+    _joyY = dy.clamp(-1.0, 1.0);
+  }
+
   void setPaused(bool paused) {
     audio.playSfx('sfx/sfx_ui_tap.ogg');
+    _joyX = 0;
+    _joyY = 0;
     state.phase = paused ? ScreenPhase.paused : ScreenPhase.playing;
     state.modal = ActiveModal.none;
     if (paused) state.save();
@@ -95,6 +89,8 @@ class BharatFlameGame extends FlameGame {
 
   void returnHome() {
     audio.playSfx('sfx/sfx_ui_tap.ogg');
+    _joyX = 0;
+    _joyY = 0;
     state.save();
     state.phase = ScreenPhase.home;
     state.modal = ActiveModal.none;
@@ -103,6 +99,8 @@ class BharatFlameGame extends FlameGame {
 
   void openModal(ActiveModal m) {
     audio.playSfx('sfx/sfx_ui_tap.ogg');
+    _joyX = 0;
+    _joyY = 0;
     state.modal = m;
     state.dealStake = max(250, (state.rupees * 0.25).floorToDouble());
     state.dealCursor = 0.5;
@@ -405,11 +403,6 @@ class BharatFlameGame extends FlameGame {
       return;
     }
 
-    // Show/hide joystick smoothly
-    joystick.scale = state.phase == ScreenPhase.playing && state.modal == ActiveModal.none
-        ? Vector2.all(1.0)
-        : Vector2.zero();
-
     // Fixed camera on Home Screen, gentle player follow in Playing
     final targetCam = state.phase == ScreenPhase.home
         ? Vector2.zero()
@@ -418,23 +411,28 @@ class BharatFlameGame extends FlameGame {
 
     if (state.phase != ScreenPhase.playing || state.modal != ActiveModal.none) {
       state.playerMoving = false;
+      _joyX = 0;
+      _joyY = 0;
       return;
     }
 
-    // 1. Move founder with Flame JoystickComponent + AABB & customer collisions
+    // 1. Move founder with dynamic floating joystick + AABB & customer collisions
     final colliders = BharatData.collidersForZone(state.activeZoneId);
     final speed = (210 + state.currentVehicle.speedBonus) *
         (state.speedBoostTimer > 0 ? 1.45 : 1.0);
-    if (!joystick.delta.isZero()) {
-      final dir = joystick.relativeDelta;
-      final candX = state.playerX + dir.x * speed * step;
-      final candY = state.playerY + dir.y * speed * step;
+    final mag = sqrt(_joyX * _joyX + _joyY * _joyY);
+    if (mag > 0.06) {
+      final clampMag = min(1.0, mag);
+      final nxDir = (_joyX / mag) * clampMag;
+      final nyDir = (_joyY / mag) * clampMag;
+      final candX = state.playerX + nxDir * speed * step;
+      final candY = state.playerY + nyDir * speed * step;
       final (ox, oy) = _resolveObstacles(candX, candY, colliders);
       final (nx, ny) = _resolveCustomerOverlap(ox, oy);
       final (fx, fy) = _resolveObstacles(nx, ny, colliders);
       state.playerX = fx;
       state.playerY = fy;
-      state.playerYawDeg = atan2(dir.x, dir.y) * 180 / pi;
+      state.playerYawDeg = atan2(nxDir, nyDir) * 180 / pi;
       state.playerMoving = true;
     } else {
       state.playerMoving = false;

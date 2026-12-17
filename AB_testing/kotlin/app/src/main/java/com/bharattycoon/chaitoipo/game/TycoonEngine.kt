@@ -136,6 +136,8 @@ class TycoonEngine(
 
     fun setPaused(paused: Boolean) {
         sound.playSfx("audio/sfx/sfx_ui_tap.ogg")
+        joyX = 0f
+        joyY = 0f
         state = state.copy(
             screen = if (paused) GameScreen.PAUSED else GameScreen.PLAYING,
             modal = ActiveModal.NONE
@@ -145,12 +147,16 @@ class TycoonEngine(
 
     fun returnHome() {
         sound.playSfx("audio/sfx/sfx_ui_tap.ogg")
+        joyX = 0f
+        joyY = 0f
         persistSave()
         state = state.copy(screen = GameScreen.HOME, modal = ActiveModal.NONE)
     }
 
     fun openModal(modal: ActiveModal) {
         sound.playSfx("audio/sfx/sfx_ui_tap.ogg")
+        joyX = 0f
+        joyY = 0f
         val baseOffer = max(1500.0, BharatCatalog.zones[state.activeZoneId].baseOrderValue * 35.0)
         state = state.copy(modal = modal, dealStake = baseOffer, dealCursor = 0.5f, dealDirection = 1f)
     }

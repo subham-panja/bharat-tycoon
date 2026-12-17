@@ -6,7 +6,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -77,16 +78,16 @@ fun BharatGameOverlays(engine: TycoonEngine) {
         when (s.screen) {
             GameScreen.HOME -> HomeMenuOverlay(engine, s)
             GameScreen.PLAYING -> {
+                if (s.modal == ActiveModal.NONE) {
+                    DynamicFloatingJoystickOverlay(
+                        onMove = { dx, dy ->
+                            engine.joyX = dx
+                            engine.joyY = dy
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
                 GameplayHudOverlay(engine, s)
-                FloatingJoystickPad(
-                    onMove = { dx, dy ->
-                        engine.joyX = dx
-                        engine.joyY = dy
-                    },
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(start = 18.dp, bottom = 92.dp)
-                )
             }
             GameScreen.PAUSED -> {
                 GameplayHudOverlay(engine, s)
@@ -482,44 +483,93 @@ private fun ColorDockTile(icon: String, label: String, color: Color, onClick: ()
 }
 
 @Composable
-private fun FloatingJoystickPad(
+private fun DynamicFloatingJoystickOverlay(
     onMove: (Float, Float) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var touchOrigin by remember { mutableStateOf<Offset?>(null) }
     var knobOffset by remember { mutableStateOf(Offset.Zero) }
-    val maxRadiusPx = 88f
+    val maxRadiusPx = 92f
+
+    DisposableEffect(Unit) {
+        onDispose {
+            onMove(0f, 0f)
+        }
+    }
 
     Box(
         modifier = modifier
-            .size(116.dp)
             .pointerInput(Unit) {
-                detectDragGestures(
-                    onDragEnd = {
-                        knobOffset = Offset.Zero
-                        onMove(0f, 0f)
-                    },
-                    onDragCancel = {
-                        knobOffset = Offset.Zero
-                        onMove(0f, 0f)
-                    },
-                    onDrag = { change, dragAmount ->
-                        change.consume()
-                        val raw = knobOffset + dragAmount
+                val topGuard = 104.dp.toPx()
+                val bottomGuard = 94.dp.toPx()
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val sy = down.position.y
+                    if (sy < topGuard || sy > size.height - bottomGuard) {
+                        return@awaitEachGesture
+                    }
+                    touchOrigin = down.position
+                    knobOffset = Offset.Zero
+                    onMove(0f, 0f)
+
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val pointer = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!pointer.pressed) {
+                            break
+                        }
+                        pointer.consume()
+                        val originNow = touchOrigin ?: break
+                        val raw = pointer.position - originNow
                         val dist = hypot(raw.x, raw.y)
                         val clamped = if (dist > maxRadiusPx) {
                             Offset(raw.x / dist * maxRadiusPx, raw.y / dist * maxRadiusPx)
-                        } else raw
+                        } else {
+                            raw
+                        }
                         knobOffset = clamped
-                        onMove(clamped.x / maxRadiusPx, clamped.y / maxRadiusPx)
+                        val normX = clamped.x / maxRadiusPx
+                        val normY = clamped.y / maxRadiusPx
+                        if (hypot(normX, normY) < 0.1f) {
+                            onMove(0f, 0f)
+                        } else {
+                            onMove(normX, normY)
+                        }
                     }
-                )
+                    touchOrigin = null
+                    knobOffset = Offset.Zero
+                    onMove(0f, 0f)
+                }
             }
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val center = Offset(size.width / 2f, size.height / 2f)
-            drawCircle(color = Color(0x28FFFAF0), radius = size.minDimension / 2f, center = center)
-            drawCircle(color = Color(0x99FFFAF0), radius = size.minDimension / 2f, center = center, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 4f))
-            drawCircle(color = Color.White, radius = 23.dp.toPx(), center = center + knobOffset)
+        val origin = touchOrigin
+        if (origin != null) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val outerRadius = 56.dp.toPx()
+                val innerRadius = 22.dp.toPx()
+                drawCircle(
+                    color = Color(0x40140C06),
+                    radius = outerRadius,
+                    center = origin
+                )
+                drawCircle(
+                    color = Color(0xCCFFF8EC),
+                    radius = outerRadius,
+                    center = origin,
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3.dp.toPx())
+                )
+                drawCircle(
+                    color = Saffron,
+                    radius = innerRadius,
+                    center = origin + knobOffset
+                )
+                drawCircle(
+                    color = Color(0xEEFFF8EC),
+                    radius = innerRadius,
+                    center = origin + knobOffset,
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.5.dp.toPx())
+                )
+            }
         }
     }
 }

@@ -8,7 +8,7 @@ config_version=5
 config/name="Bharat Tycoon: Chai to IPO"
 config/description="Hybrid-Casual 3D Arcade-Idle & Business Simulation — Start with a roadside chai tapri and ₹500, scale to Dalal Street IPO."
 run/main_scene="res://scenes/main/Main.tscn"
-config/features=PackedStringArray("4.3", "Mobile")
+config/features=PackedStringArray("4.3", "GL Compatibility")
 boot_splash/bg_color=Color(0.105, 0.078, 0.062, 1)
 boot_splash/fullsize=false
 config/icon="res://assets/ui/app_icon.svg"
@@ -54,10 +54,10 @@ boost_dash={
 pointing/emulate_touch_from_mouse=true
 
 [rendering]
-renderer/rendering_method="mobile"
-renderer/rendering_method.mobile="mobile"
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
 textures/vram_compression/import_etc2_astc=true
 lights_and_shadows/directional_shadow/size=1024
 lights_and_shadows/directional_shadow/soft_shadow_filter_quality=1
-anti_aliasing/quality/msaa_3d=1
+anti_aliasing/quality/msaa_3d=0
 environment/defaults/default_clear_color=Color(0.95, 0.78, 0.56, 1)

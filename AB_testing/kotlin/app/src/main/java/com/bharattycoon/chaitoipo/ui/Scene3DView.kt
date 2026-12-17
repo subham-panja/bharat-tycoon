@@ -1,9 +1,19 @@
 package com.bharattycoon.chaitoipo.ui
 
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.bharattycoon.chaitoipo.game.TycoonEngine
 import com.bharattycoon.chaitoipo.model.BharatCatalog
 import com.bharattycoon.chaitoipo.model.GameScreen
@@ -15,13 +25,13 @@ import io.github.sceneview.math.Rotation
 import io.github.sceneview.math.Size
 import io.github.sceneview.node.CubeNode
 import io.github.sceneview.node.ModelNode
-import io.github.sceneview.node.Node
 import io.github.sceneview.rememberCameraNode
 import io.github.sceneview.rememberEngine
 import io.github.sceneview.rememberMainLightNode
 import io.github.sceneview.rememberMaterialLoader
 import io.github.sceneview.rememberModelLoader
 import io.github.sceneview.rememberNodes
+import kotlinx.coroutines.yield
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -71,12 +81,14 @@ fun BharatScene3DView(
     val padRingNodes = remember { mutableStateMapOf<String, ModelNode>() }
     val padPropNodes = remember { mutableStateMapOf<String, ModelNode>() }
     val padBeaconNodes = remember { mutableStateMapOf<String, CubeNode>() }
+    var sceneReady by remember { mutableStateOf(false) }
 
     // Rebuild static zone architecture whenever activeZoneId or equippedVehicleId changes
     val sceneKey = "${snapshot.activeZoneId}_${snapshot.equippedVehicleId}"
     val childNodes = rememberNodes { }
 
     LaunchedEffect(sceneKey) {
+        sceneReady = false
         childNodes.clear()
         customerPool.clear()
         cashPool.clear()
@@ -89,9 +101,15 @@ fun BharatScene3DView(
         heliRotorNode = null
         loomWheelNode = null
         ipoBellNode = null
+        founderNode = null
+        carriedCupNode = null
+        investorVanNode = null
+        festivalArchNode = null
+        vipPoolNode.value = null
+        yield()
 
-        fun safeModel(asset: String, targetUnits: Float, pos: Position, rotY: Float = 0f): ModelNode? {
-            return try {
+        suspend fun safeModel(asset: String, targetUnits: Float, pos: Position, rotY: Float = 0f): ModelNode? {
+            val node = try {
                 ModelNode(
                     modelInstance = modelLoader.createModelInstance(assetFileLocation = asset),
                     scaleToUnits = targetUnits,
@@ -104,6 +122,8 @@ fun BharatScene3DView(
             } catch (_: Exception) {
                 null
             }
+            yield()
+            return node
         }
 
         fun colorBox(
@@ -130,7 +150,7 @@ fun BharatScene3DView(
             }
         }
 
-        // Ground courtyard slab + patterned tiles per stage
+        // Ground courtyard slab + patterned tiles per stage (solid opaque colors for clean Filament shading)
         val groundColor = Color(
             red = ((zone.groundColorHex shr 16) and 0xFF) / 255f,
             green = ((zone.groundColorHex shr 8) and 0xFF) / 255f,
@@ -138,13 +158,20 @@ fun BharatScene3DView(
             alpha = 1f
         )
         childNodes += colorBox(Size(18f, 0.25f, 18f), Position(0f, -0.125f, 0f), groundColor, roughness = 0.88f)
+        // Warm Indian sky dome plane behind streetscape so backdrop never clips dark
+        childNodes += colorBox(
+            Size(34f, 18f, 0.3f),
+            Position(0f, 6f, -14.5f),
+            if (zone.id == 3) Color(0.76f, 0.90f, 0.98f) else Color(0.96f, 0.83f, 0.64f),
+            roughness = 0.95f
+        )
 
         val tileAccent = when (zone.id) {
-            0 -> Color(0.76f, 0.48f, 0.30f, 0.45f)
-            1 -> Color(0.08f, 0.45f, 0.56f, 0.26f)
-            2 -> Color(0.84f, 0.58f, 0.36f, 0.35f)
-            3 -> Color(0.86f, 0.92f, 0.95f, 0.65f)
-            else -> Color(0.95f, 0.92f, 0.84f, 0.65f)
+            0 -> Color(0.84f, 0.67f, 0.50f)
+            1 -> Color(0.74f, 0.75f, 0.68f)
+            2 -> Color(0.87f, 0.71f, 0.54f)
+            3 -> Color(0.86f, 0.92f, 0.96f)
+            else -> Color(0.96f, 0.92f, 0.84f)
         }
         for (tx in -3..3) {
             for (tz in -2..2) {
@@ -181,34 +208,65 @@ fun BharatScene3DView(
         // Stage-specific cutaway architecture & props matching GDD + concept art
         when (zone.id) {
             0 -> {
-                // Stage 1: Roadside Chai Tapri — bamboo canopy, timber counter, saffron-cream awning, glowing hearth
+                // Stage 1: Roadside Chai Tapri — bamboo canopy, U-counter, brick hearth + glowing ember, biscuit jars, marigold toran
                 safeModel(zone.heroModel, 3.6f, Position(0f, 0f, -3.1f))?.let { childNodes += it }
                 safeModel(zone.brewModel, 1.15f, Position(engineController.brewX, 0.95f, engineController.brewZ))?.let { childNodes += it }
+                // Brick hearth & glowing charcoal ember
                 childNodes += colorBox(Size(1.25f, 0.95f, 1.0f), Position(engineController.brewX, 0.475f, engineController.brewZ), Color(0.45f, 0.23f, 0.11f))
+                childNodes += colorBox(Size(0.75f, 0.14f, 0.75f), Position(engineController.brewX, 0.96f, engineController.brewZ), Color(0.98f, 0.44f, 0.08f))
                 safeModel(zone.counterModel, 1.15f, Position(engineController.counterX, 0.85f, engineController.counterZ))?.let { childNodes += it }
-                childNodes += colorBox(Size(3.2f, 0.88f, 1.1f), Position(0f, 0.44f, -2.5f), Color(0.48f, 0.25f, 0.12f))
-                // Striped Tapri awning slats
-                for (si in -3..3) {
+                childNodes += colorBox(Size(3.4f, 0.88f, 1.1f), Position(0f, 0.44f, -2.5f), Color(0.48f, 0.25f, 0.12f))
+                // Colorful biscuit tins & chai jars on counter
+                childNodes += colorBox(Size(0.24f, 0.34f, 0.24f), Position(-0.75f, 1.05f, -2.35f), Color(0.86f, 0.16f, 0.16f))
+                childNodes += colorBox(Size(0.24f, 0.30f, 0.24f), Position(-0.42f, 1.03f, -2.35f), Color(0.96f, 0.72f, 0.12f))
+                childNodes += colorBox(Size(0.24f, 0.32f, 0.24f), Position(0.85f, 1.04f, -2.35f), Color(0.10f, 0.62f, 0.30f))
+                // Chalkboard A-frame ("CHAI ₹10") + terracotta potted planters
+                childNodes += colorBox(Size(0.68f, 0.92f, 0.12f), Position(-3.4f, 0.48f, -1.3f), Color(0.11f, 0.17f, 0.14f), rotY = 22f)
+                childNodes += colorBox(Size(0.55f, 0.42f, 0.55f), Position(2.6f, 0.21f, -2.0f), Color(0.74f, 0.36f, 0.20f))
+                // Marigold toran garland cubes along canopy rim
+                for (mi in -4..4) {
                     childNodes += colorBox(
-                        Size(0.55f, 0.12f, 1.45f),
-                        Position(si * 0.6f, 2.78f, -2.3f),
-                        if (si and 1 == 0) Color(0.95f, 0.44f, 0.08f) else Color(1f, 0.95f, 0.84f)
+                        Size(0.26f, 0.22f, 0.18f),
+                        Position(mi * 0.48f, 2.52f, -1.75f),
+                        if (mi and 1 == 0) Color(0.98f, 0.56f, 0.08f) else Color(0.99f, 0.82f, 0.14f)
                     )
                 }
                 safeModel(zone.decorModelA, 0.7f, Position(-3.0f, 0f, 0.6f))?.let { childNodes += it }
                 safeModel(zone.decorModelB, 0.6f, Position(1.3f, 0.88f, -2.4f))?.let { childNodes += it }
             }
             1 -> {
-                // Stage 2: Bazaar Kirana Store — turquoise-cream cutaway, wide back wall, striped canopy, scooter parked outside
-                childNodes += colorBox(Size(7.4f, 3.3f, 0.35f), Position(0f, 1.65f, -5.2f), Color(0.98f, 0.94f, 0.84f))
+                // Stage 2: Bazaar Kirana Store — turquoise-cream cutaway, stocked 3-tier interior spice shelves, snack sachet strips, striped canopy
+                childNodes += colorBox(Size(9.2f, 3.3f, 0.35f), Position(0f, 1.65f, -5.2f), Color(0.98f, 0.94f, 0.84f))
                 childNodes += colorBox(Size(0.35f, 3.1f, 3.2f), Position(-4.6f, 1.55f, -3.7f), Color(0.08f, 0.56f, 0.64f))
                 childNodes += colorBox(Size(0.35f, 3.1f, 3.2f), Position(4.6f, 1.55f, -3.7f), Color(0.08f, 0.56f, 0.64f))
+                // 3-tier stocked interior masala & jar shelf along back wall
+                for (sy in listOf(0.85f, 1.55f, 2.25f)) {
+                    childNodes += colorBox(Size(5.4f, 0.10f, 0.55f), Position(0f, sy, -4.82f), Color(0.48f, 0.25f, 0.12f))
+                    for (ji in -3..3) {
+                        val jcol = when ((ji + 10) % 3) {
+                            0 -> Color(0.92f, 0.24f, 0.16f)
+                            1 -> Color(0.96f, 0.76f, 0.12f)
+                            else -> Color(0.10f, 0.64f, 0.34f)
+                        }
+                        childNodes += colorBox(Size(0.36f, 0.38f, 0.30f), Position(ji * 0.72f, sy + 0.24f, -4.82f), jcol)
+                    }
+                }
+                // Striped awning + marigold garlands + hanging snack sachet strips
                 for (si in -4..4) {
                     childNodes += colorBox(
                         Size(0.75f, 0.16f, 1.5f),
                         Position(si * 0.82f, 3.15f, -1.7f),
                         if (si and 1 == 0) Color(0.08f, 0.56f, 0.64f) else Color(0.96f, 0.48f, 0.12f)
                     )
+                }
+                for (px in listOf(-4.4f, 4.4f)) {
+                    for (pi in 0 until 4) {
+                        childNodes += colorBox(
+                            Size(0.26f, 0.28f, 0.12f),
+                            Position(px, 2.25f - pi * 0.34f, -2.05f),
+                            if (pi and 1 == 0) Color(0.98f, 0.36f, 0.12f) else Color(0.99f, 0.84f, 0.14f)
+                        )
+                    }
                 }
                 safeModel(zone.heroModel, 3.2f, Position(0f, 0f, -2.8f))?.let { childNodes += it }
                 safeModel(zone.brewModel, 1.45f, Position(engineController.brewX, 0f, engineController.brewZ))?.let { childNodes += it }
@@ -217,23 +275,41 @@ fun BharatScene3DView(
                 safeModel(zone.decorModelB, 1.65f, Position(6.0f, 0f, 4.0f), -42f)?.let { childNodes += it }
             }
             2 -> {
-                // Stage 3: Surat Textile & Silk Hub — sandstone columns, textile arch, spinning loom flywheel, silk rolls
+                // Stage 3: Surat Textile & Silk Hub — sandstone colonnade, silk banners, draped loom cloth, spinning flywheel, manager lamp
                 childNodes += colorBox(Size(11.6f, 3.9f, 0.4f), Position(0f, 1.95f, -5.8f), Color(0.92f, 0.78f, 0.61f))
                 for (cx in listOf(-5.2f, -2.4f, 2.4f, 5.2f)) {
                     childNodes += colorBox(Size(0.45f, 3.8f, 0.45f), Position(cx, 1.9f, -4.4f), Color(0.84f, 0.56f, 0.34f))
                 }
+                // Sandstone header architrave + magenta/gold silk banners
+                childNodes += colorBox(Size(11.4f, 0.55f, 0.75f), Position(0f, 3.85f, -4.4f), Color(0.82f, 0.54f, 0.32f))
+                childNodes += colorBox(Size(0.95f, 2.4f, 0.10f), Position(-3.8f, 2.4f, -4.3f), Color(0.76f, 0.12f, 0.38f))
+                childNodes += colorBox(Size(0.95f, 2.4f, 0.10f), Position(3.8f, 2.4f, -4.3f), Color(0.94f, 0.62f, 0.10f))
                 safeModel(zone.heroModel, 3.8f, Position(0f, 0f, -4.5f))?.let { childNodes += it }
                 safeModel(zone.brewModel, 1.65f, Position(engineController.brewX, 0f, engineController.brewZ))?.let { childNodes += it }
+                // Draped Banarasi magenta cloth & spinning gold flywheel
+                childNodes += colorBox(Size(1.25f, 0.08f, 1.45f), Position(engineController.brewX, 1.05f, engineController.brewZ), Color(0.78f, 0.10f, 0.44f))
                 val wheel = colorBox(Size(0.55f, 0.55f, 0.14f), Position(engineController.brewX + 0.65f, 1.1f, engineController.brewZ), Color(0.96f, 0.72f, 0.18f), metallic = 0.75f, roughness = 0.25f)
                 loomWheelNode = wheel
                 childNodes += wheel
                 safeModel(zone.counterModel, 1.45f, Position(2.5f, 0f, -2.4f))?.let { childNodes += it }
                 childNodes += colorBox(Size(2.2f, 0.85f, 1.0f), Position(engineController.counterX, 0.425f, engineController.counterZ), Color(0.68f, 0.12f, 0.38f))
+                // Emerald banker's lamp + folded silk bolts on counter
+                childNodes += colorBox(Size(0.28f, 0.26f, 0.22f), Position(engineController.counterX - 0.75f, 0.98f, engineController.counterZ), Color(0.08f, 0.66f, 0.36f))
+                childNodes += colorBox(Size(0.45f, 0.18f, 0.32f), Position(engineController.counterX + 0.55f, 0.94f, engineController.counterZ), Color(0.96f, 0.76f, 0.16f))
             }
             3 -> {
-                // Stage 4: Bengaluru Tech Park — glass skyscraper atrium, blinking server cluster, coffee kiosk, EV parking bay
+                // Stage 4: Bengaluru Tech Park — 3-story cutaway steel/glass tower, rooftop solar panels, EV charger, helipad markings
                 childNodes += colorBox(Size(11.8f, 4.4f, 0.4f), Position(0f, 2.2f, -5.8f), Color(0.14f, 0.32f, 0.48f), metallic = 0.45f, roughness = 0.2f)
+                // Multi-tier cutaway floor slabs & cyan curtain mullions
+                childNodes += colorBox(Size(11.4f, 0.22f, 1.8f), Position(0f, 1.85f, -4.9f), Color(0.84f, 0.90f, 0.95f))
                 childNodes += colorBox(Size(11.4f, 0.22f, 1.5f), Position(0f, 3.55f, -4.7f), Color(0.06f, 0.72f, 0.92f), metallic = 0.5f, roughness = 0.2f)
+                for (mx in listOf(-4.5f, -1.5f, 1.5f, 4.5f)) {
+                    childNodes += colorBox(Size(0.18f, 4.4f, 0.35f), Position(mx, 2.2f, -5.4f), Color(0.58f, 0.74f, 0.86f), metallic = 0.5f, roughness = 0.3f)
+                }
+                // Rooftop solar panel array
+                for (si in -2..0) {
+                    childNodes += colorBox(Size(1.5f, 0.10f, 0.95f), Position(si * 1.9f - 1.2f, 4.65f, -5.1f), Color(0.08f, 0.22f, 0.46f), metallic = 0.6f, roughness = 0.2f)
+                }
                 safeModel(zone.heroModel, 4.1f, Position(0f, 0f, -4.6f))?.let { childNodes += it }
                 safeModel(zone.brewModel, 1.6f, Position(engineController.brewX, 0f, engineController.brewZ))?.let { childNodes += it }
                 safeModel(zone.counterModel, 1.5f, Position(2.5f, 0f, -2.3f))?.let { childNodes += it }
@@ -248,35 +324,58 @@ fun BharatScene3DView(
                     serverLedNodes += led
                     childNodes += led
                 }
-                // EV Parking bay on right edge
+                // EV Parking bay + green EV charger pillar
+                childNodes += colorBox(Size(0.35f, 1.45f, 0.35f), Position(6.8f, 0.72f, 2.6f), Color(0.12f, 0.78f, 0.44f))
+                childNodes += colorBox(Size(0.28f, 0.22f, 0.38f), Position(6.8f, 1.25f, 2.62f), Color(0.35f, 0.96f, 0.72f))
                 safeModel("models/vehicles/garage_04_executive_suv.glb", 2.0f, Position(5.6f, 0f, 3.2f), -90f)?.let { childNodes += it }
+                // Painted 'H' helipad bay on right plaza
+                childNodes += colorBox(Size(2.6f, 0.03f, 2.6f), Position(5.6f, 0.018f, -1.8f), Color(0.22f, 0.30f, 0.38f))
+                childNodes += colorBox(Size(1.1f, 0.04f, 0.24f), Position(5.6f, 0.025f, -1.8f), Color(0.98f, 0.84f, 0.20f))
             }
             else -> {
-                // Stage 5: Dalal Street IPO Plaza — classical columns, velvet crimson carpet, gold stanchions, swaying bell dais, LED ticker
+                // Stage 5: Dalal Street IPO Plaza — classical columns, cyan heritage windows, velvet carpet + ropes, bell dais, unobstructed LED ticker
                 childNodes += colorBox(Size(12.2f, 4.4f, 0.4f), Position(0f, 2.2f, -5.8f), Color(0.92f, 0.86f, 0.76f))
+                for (wx in listOf(-4.2f, -1.8f, 1.8f, 4.2f)) {
+                    childNodes += colorBox(Size(1.05f, 1.85f, 0.14f), Position(wx, 2.15f, -5.56f), Color(0.18f, 0.66f, 0.86f))
+                }
                 for (cx in listOf(-5.2f, -3.2f, 3.2f, 5.2f)) {
                     childNodes += colorBox(Size(0.55f, 4.1f, 0.55f), Position(cx, 2.05f, -4.6f), Color(0.96f, 0.93f, 0.86f))
+                    childNodes += colorBox(Size(0.72f, 0.22f, 0.72f), Position(cx, 4.15f, -4.6f), Color(0.92f, 0.72f, 0.18f), metallic = 0.7f, roughness = 0.3f)
                 }
-                // Velvet red carpet + gold stanchions
-                childNodes += colorBox(Size(1.15f, 0.03f, 7.6f), Position(0f, 0.02f, 1.5f), Color(0.72f, 0.08f, 0.14f))
-                for (sz in listOf(0.5f, 2.2f, 3.9f, 5.4f)) {
-                    for (sx in listOf(-0.85f, 0.85f)) {
+                // Velvet red carpet + gold stanchions + crimson velvet drape bars
+                childNodes += colorBox(Size(1.25f, 0.03f, 7.6f), Position(0f, 0.02f, 1.5f), Color(0.72f, 0.08f, 0.14f))
+                val stanchionZ = listOf(0.5f, 2.2f, 3.9f, 5.4f)
+                for (sz in stanchionZ) {
+                    for (sx in listOf(-0.88f, 0.88f)) {
                         childNodes += colorBox(Size(0.14f, 0.82f, 0.14f), Position(sx, 0.41f, sz), Color(0.92f, 0.72f, 0.18f), metallic = 0.8f, roughness = 0.25f)
                     }
                 }
+                for (si in 0 until stanchionZ.size - 1) {
+                    val midZ = (stanchionZ[si] + stanchionZ[si + 1]) * 0.5f
+                    val span = stanchionZ[si + 1] - stanchionZ[si]
+                    for (sx in listOf(-0.88f, 0.88f)) {
+                        childNodes += colorBox(Size(0.08f, 0.08f, span), Position(sx, 0.68f, midZ), Color(0.78f, 0.08f, 0.16f))
+                    }
+                }
                 safeModel(zone.heroModel, 4.1f, Position(0f, 0f, -4.7f))?.let { childNodes += it }
-                // Dais & swaying bronze IPO Bell
-                childNodes += colorBox(Size(1.8f, 0.35f, 1.2f), Position(0f, 0.175f, -2.5f), Color(0.86f, 0.79f, 0.68f))
-                val bell = safeModel(zone.brewModel, 1.35f, Position(0f, 0.35f, -2.5f))
+                // Crimson-trimmed Dais & swaying bronze IPO Bell
+                childNodes += colorBox(Size(2.0f, 0.35f, 1.3f), Position(0f, 0.175f, -2.5f), Color(0.86f, 0.79f, 0.68f))
+                childNodes += colorBox(Size(1.7f, 0.06f, 1.05f), Position(0f, 0.36f, -2.5f), Color(0.72f, 0.08f, 0.14f))
+                val bell = safeModel(zone.brewModel, 1.35f, Position(0f, 0.38f, -2.5f))
                 ipoBellNode = bell
                 bell?.let { childNodes += it }
                 safeModel(zone.decorModelA, 1.6f, Position(-5.6f, 0f, 1.0f), 45f)?.let { childNodes += it }
-                // Scrolling LED Stock Ticker frame + pulsing green bars
-                childNodes += colorBox(Size(7.2f, 0.82f, 0.22f), Position(0f, 3.85f, -4.3f), Color(0.06f, 0.09f, 0.14f))
+                // Heritage street lamp posts flanking plaza
+                for (lx in listOf(-5.8f, 5.8f)) {
+                    childNodes += colorBox(Size(0.16f, 2.8f, 0.16f), Position(lx, 1.4f, 4.0f), Color(0.15f, 0.18f, 0.22f))
+                    childNodes += colorBox(Size(0.38f, 0.38f, 0.38f), Position(lx, 2.95f, 4.0f), Color(1.0f, 0.90f, 0.50f))
+                }
+                // Scrolling LED Stock Ticker frame shifted forward clear of rotunda dome
+                childNodes += colorBox(Size(7.2f, 0.82f, 0.22f), Position(0f, 3.72f, -3.72f), Color(0.06f, 0.09f, 0.14f))
                 for (ti in -4..4) {
                     val pulse = colorBox(
                         Size(0.52f, 0.42f, 0.06f),
-                        Position(ti * 0.74f, 3.85f, -4.16f),
+                        Position(ti * 0.74f, 3.72f, -3.58f),
                         if (ti and 1 == 0) Color(0xFF22C55E) else Color(0xFFFACC15)
                     )
                     tickerPulseNodes += pulse
@@ -285,12 +384,12 @@ fun BharatScene3DView(
             }
         }
 
-        // Animated Steam Puffs over brew station
+        // Animated Steam Puffs over brew station (opaque soft cream cubes)
         for (si in 0 until 3) {
             val puff = colorBox(
-                Size(0.26f, 0.26f, 0.26f),
+                Size(0.24f, 0.24f, 0.24f),
                 Position(engineController.brewX, 1.4f + si * 0.45f, engineController.brewZ),
-                Color(0.98f, 0.99f, 1f, 0.78f)
+                Color(0.99f, 0.97f, 0.93f)
             )
             steamPuffs += puff
             childNodes += puff
@@ -369,6 +468,7 @@ fun BharatScene3DView(
                 childNodes += prop
             }
         }
+        sceneReady = true
     }
 
     var lastFrameNanos by remember { mutableLongStateOf(0L) }
@@ -393,14 +493,19 @@ fun BharatScene3DView(
         anim.updateBoneMatrices()
     }
 
-    Scene(
-        modifier = modifier.fillMaxSize(),
-        engine = filamentEngine,
-        modelLoader = modelLoader,
-        materialLoader = materialLoader,
-        mainLightNode = mainLight,
-        cameraNode = cameraNode,
-        childNodes = childNodes,
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(Color(0xFFF3CD9C))
+    ) {
+        Scene(
+            modifier = Modifier.fillMaxSize(),
+            engine = filamentEngine,
+            modelLoader = modelLoader,
+            materialLoader = materialLoader,
+            mainLightNode = mainLight,
+            cameraNode = cameraNode,
+            childNodes = childNodes,
         onFrame = { frameTimeNanos ->
             val dt = if (lastFrameNanos == 0L) 0.016f else ((frameTimeNanos - lastFrameNanos) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
             lastFrameNanos = frameTimeNanos
@@ -469,7 +574,7 @@ fun BharatScene3DView(
             }
             tickerPulseNodes.forEachIndexed { idx, cell ->
                 val wave = ((elapsedSec * 5f).toInt() + idx) % 4 != 0
-                cell.position = Position((idx - 4) * 0.74f, 3.85f, if (wave) -4.16f else -20f)
+                cell.position = Position((idx - 4) * 0.74f, 3.72f, if (wave) -3.58f else -20f)
             }
 
             // Cozy street-level 3/4 vista on Home screen + smooth isometric gameplay follow
@@ -547,6 +652,34 @@ fun BharatScene3DView(
             investorVanNode?.position = if (s.riskEvent == RiskEventType.INVESTOR_VAN) Position(-4.6f, 0f, 6.0f) else Position(-4.6f, -20f, 6.0f)
             festivalArchNode?.position = if (s.riskEvent == RiskEventType.FESTIVAL_SURGE) Position(3.6f, 0f, -3.5f) else Position(3.6f, -20f, -3.5f)
         }
-    )
+        )
+
+        if (!sceneReady) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0xEE1A0F0A)),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(Color(0xFF1A243B))
+                        .border(2.dp, Color(0xFFF4B400), RoundedCornerShape(18.dp))
+                        .padding(horizontal = 24.dp, vertical = 18.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    CircularProgressIndicator(color = Color(0xFFFF6B00), strokeWidth = 3.5.dp)
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        text = "Opening ${zone.name}...",
+                        color = Color(0xFFFFF8EC),
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
+            }
+        }
+    }
 }
 

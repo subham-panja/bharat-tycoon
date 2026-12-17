@@ -41,7 +41,8 @@ export class GameHudController {
 
   // Floating joystick
   private joyZone!: HTMLElement;
-  private joyHint!: HTMLElement;
+  private joyMoveCue!: HTMLElement;
+  private joyCueDismissed = false;
   private joyBase!: HTMLElement;
   private joyKnob!: HTMLElement;
   private joyPointerId: number | null = null;
@@ -55,6 +56,7 @@ export class GameHudController {
   }
 
   public openDealModal(offer: number): void {
+    this.clearJoystick();
     this.dealOffer = offer;
     this.dealCursor = 0.1;
     this.dealDir = 1;
@@ -65,6 +67,7 @@ export class GameHudController {
   }
 
   public openIpoModal(): void {
+    this.clearJoystick();
     this.modal = 'ipo';
     this.renderModal();
   }
@@ -73,6 +76,9 @@ export class GameHudController {
     this.titleEl.hidden = snap.phase !== 'title';
     this.playHudEl.hidden = snap.phase === 'title';
     this.pauseEl.hidden = snap.phase !== 'paused';
+    if (snap.phase !== 'playing' || this.modal !== 'none') {
+      this.clearJoystick();
+    }
 
     const inrText = formatINR(snap.economy.rupees);
     const gemsText = String(Math.round(snap.economy.gems));
@@ -196,13 +202,7 @@ export class GameHudController {
       <!-- 2. ACTIVE GAMEPLAY HUD (Concepts 03 & 14 layout) -->
       <div class="hud-layer" id="hud-playing" hidden>
         <div class="joystick-capture" id="joystick-capture" aria-hidden="true">
-          <div class="joy-hint" id="joy-hint">
-            <span class="joy-arrow up">▲</span>
-            <span class="joy-arrow right">▶</span>
-            <span class="joy-arrow down">▼</span>
-            <span class="joy-arrow left">◀</span>
-            <div class="joy-hint-knob"></div>
-          </div>
+          <div class="joy-move-cue" id="joy-move-cue">Touch & drag anywhere to move</div>
           <div class="joy-base" id="joy-base" hidden>
             <div class="joy-knob" id="joy-knob"></div>
           </div>
@@ -328,7 +328,7 @@ export class GameHudController {
     this.boostBtn = this.root.querySelector('#btn-boost')!;
     this.sprintBtn = this.root.querySelector('#btn-sprint')!;
     this.joyZone = this.root.querySelector('#joystick-capture')!;
-    this.joyHint = this.root.querySelector('#joy-hint')!;
+    this.joyMoveCue = this.root.querySelector('#joy-move-cue')!;
     this.joyBase = this.root.querySelector('#joy-base')!;
     this.joyKnob = this.root.querySelector('#joy-knob')!;
 
@@ -410,14 +410,32 @@ export class GameHudController {
     });
   }
 
+  private clearJoystick(): void {
+    this.joyPointerId = null;
+    if (this.joyBase) this.joyBase.hidden = true;
+    if (this.joyKnob) this.joyKnob.style.transform = 'translate(-50%, -50%)';
+    this.world.setJoystickVector(0, 0);
+  }
+
+  private dismissMoveCue(): void {
+    if (this.joyCueDismissed) return;
+    this.joyCueDismissed = true;
+    if (this.joyMoveCue) this.joyMoveCue.hidden = true;
+  }
+
   private bindJoystick(): void {
+    setTimeout(() => this.dismissMoveCue(), 3500);
     const maxR = 52;
     this.joyZone.addEventListener('pointerdown', (e) => {
       if (this.world.phase !== 'playing' || this.modal !== 'none') return;
+      this.dismissMoveCue();
       this.joyPointerId = e.pointerId;
-      this.joyZone.setPointerCapture(e.pointerId);
+      try {
+        this.joyZone.setPointerCapture(e.pointerId);
+      } catch {
+        // Synthetic events without active pointer capture
+      }
       this.joyOrigin = { x: e.clientX, y: e.clientY };
-      this.joyHint.style.opacity = '0';
       this.joyBase.hidden = false;
       this.joyBase.style.left = `${e.clientX}px`;
       this.joyBase.style.top = `${e.clientY}px`;
@@ -436,13 +454,16 @@ export class GameHudController {
     });
     const endJoy = (e: PointerEvent) => {
       if (e.pointerId !== this.joyPointerId) return;
-      this.joyPointerId = null;
-      this.joyBase.hidden = true;
-      this.joyHint.style.opacity = '';
-      this.world.setJoystickVector(0, 0);
+      this.clearJoystick();
     };
     this.joyZone.addEventListener('pointerup', endJoy);
     this.joyZone.addEventListener('pointercancel', endJoy);
+    window.addEventListener('blur', () => this.clearJoystick());
+    window.addEventListener('keydown', (e) => {
+      if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) {
+        this.dismissMoveCue();
+      }
+    });
   }
 
   private closeModal(): void {

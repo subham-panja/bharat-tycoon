@@ -61,9 +61,12 @@ func _apply_concept_theme() -> void:
 func _process(_delta: float) -> void:
 	if _player == null:
 		_player = get_tree().get_first_node_in_group("player") as PlayerController
-	if _player and not get_tree().paused:
-		_player.joystick_vector = joystick.output_vector
-		carry_label.text = "%s: %d/%d" % [GameManager.get_zone_item_label(), _player.carried_items.size(), _player.max_carry_capacity]
+	if _player:
+		if get_tree().paused:
+			_player.joystick_vector = Vector2.ZERO
+		else:
+			_player.joystick_vector = joystick.output_vector
+			carry_label.text = "%s: %d/%d" % [GameManager.get_zone_item_label(), _player.carried_items.size(), _player.max_carry_capacity]
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel") and not home_overlay.visible:
@@ -71,18 +74,21 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func start_game() -> void:
 	AudioManager.play_sfx("sfx_ui_tap")
+	joystick.reset_stick()
 	home_overlay.visible = false
 	pause_overlay.visible = false
 	get_tree().paused = false
 
 func toggle_pause() -> void:
 	AudioManager.play_sfx("sfx_ui_tap")
+	joystick.reset_stick()
 	var next_paused := not get_tree().paused
 	get_tree().paused = next_paused
 	pause_overlay.visible = next_paused
 
 func return_to_home() -> void:
 	AudioManager.play_sfx("sfx_ui_tap")
+	joystick.reset_stick()
 	pause_overlay.visible = false
 	home_overlay.visible = true
 	get_tree().paused = true

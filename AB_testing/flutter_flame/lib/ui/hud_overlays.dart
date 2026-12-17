@@ -253,6 +253,12 @@ class _GameplayHud extends StatelessWidget {
     return SafeArea(
       child: Stack(
         children: [
+          if (s.phase == ScreenPhase.playing && s.modal == ActiveModal.none)
+            Positioned.fill(
+              top: 88,
+              bottom: 86,
+              child: _DynamicFloatingJoystick(game: game),
+            ),
           // Top Warm Ivory Currency Pills + Centered Crimson Stage Ribbon (Concepts 03 & 14)
           Positioned(
             top: 6,
@@ -479,6 +485,105 @@ class _GameplayHud extends StatelessWidget {
       ),
     );
   }
+}
+
+class _DynamicFloatingJoystick extends StatefulWidget {
+  final BharatFlameGame game;
+  const _DynamicFloatingJoystick({required this.game});
+
+  @override
+  State<_DynamicFloatingJoystick> createState() => _DynamicFloatingJoystickState();
+}
+
+class _DynamicFloatingJoystickState extends State<_DynamicFloatingJoystick> {
+  static const double _maxRadius = 52.0;
+  int? _pointerId;
+  Offset _origin = Offset.zero;
+  Offset _knobOffset = Offset.zero;
+
+  void _clear() {
+    if (_pointerId != null || _knobOffset != Offset.zero) {
+      setState(() {
+        _pointerId = null;
+        _knobOffset = Offset.zero;
+      });
+    }
+    widget.game.setJoystickVector(0, 0);
+  }
+
+  @override
+  void deactivate() {
+    widget.game.setJoystickVector(0, 0);
+    super.deactivate();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: (e) {
+        if (_pointerId != null) return;
+        setState(() {
+          _pointerId = e.pointer;
+          _origin = e.localPosition;
+          _knobOffset = Offset.zero;
+        });
+      },
+      onPointerMove: (e) {
+        if (e.pointer != _pointerId) return;
+        final delta = e.localPosition - _origin;
+        final dist = delta.distance;
+        final clamped = dist > _maxRadius ? (delta / dist) * _maxRadius : delta;
+        setState(() => _knobOffset = clamped);
+        widget.game.setJoystickVector(clamped.dx / _maxRadius, clamped.dy / _maxRadius);
+      },
+      onPointerUp: (e) {
+        if (e.pointer == _pointerId) _clear();
+      },
+      onPointerCancel: (e) {
+        if (e.pointer == _pointerId) _clear();
+      },
+      child: _pointerId == null
+          ? const SizedBox.expand()
+          : CustomPaint(
+              painter: _FloatingJoystickPainter(origin: _origin, knobOffset: _knobOffset),
+              child: const SizedBox.expand(),
+            ),
+    );
+  }
+}
+
+class _FloatingJoystickPainter extends CustomPainter {
+  final Offset origin;
+  final Offset knobOffset;
+  const _FloatingJoystickPainter({required this.origin, required this.knobOffset});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.drawCircle(origin, 58, Paint()..color = const Color(0x55192238));
+    canvas.drawCircle(
+      origin,
+      58,
+      Paint()
+        ..color = const Color(0xE0FFF8EC)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 3,
+    );
+    final knobCenter = origin + knobOffset;
+    canvas.drawCircle(knobCenter, 24, Paint()..color = const Color(0xFFF4B400));
+    canvas.drawCircle(
+      knobCenter,
+      24,
+      Paint()
+        ..color = const Color(0xFFFFF8EC)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 3,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _FloatingJoystickPainter oldDelegate) =>
+      oldDelegate.origin != origin || oldDelegate.knobOffset != knobOffset;
 }
 
 class _CreamStatPill extends StatelessWidget {

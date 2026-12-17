@@ -20,58 +20,83 @@ class _GlbStageViewState extends State<GlbStageView> {
   HttpServer? _server;
   WebViewController? _controller;
   bool _pageReady = false;
+  bool _showLoader = true;
   Timer? _syncTimer;
+  Timer? _fallbackTimer;
 
   @override
   void initState() {
     super.initState();
     _bootLocalServer();
     _syncTimer = Timer.periodic(const Duration(milliseconds: 50), (_) => _pushSnapshot());
+    // Never leave player blocked on a spinner even on slow devices
+    _fallbackTimer = Timer(const Duration(seconds: 3), () {
+      if (mounted && _showLoader) {
+        setState(() => _showLoader = false);
+      }
+    });
   }
 
   Future<void> _bootLocalServer() async {
-    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-    _server = server;
-    server.listen((HttpRequest req) async {
-      try {
-        var reqPath = req.uri.path;
-        if (reqPath == '/' || reqPath.isEmpty) {
-          reqPath = '/assets/web3d/scene3d.html';
-        }
-        final assetKey = reqPath.startsWith('/assets/') ? reqPath.substring(1) : 'assets$reqPath';
-        final data = await rootBundle.load(assetKey);
-        final bytes = data.buffer.asUint8List();
+    try {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      _server = server;
+      server.listen((HttpRequest req) async {
+        try {
+          var reqPath = req.uri.path;
+          if (reqPath == '/' || reqPath.isEmpty) {
+            reqPath = '/assets/web3d/scene3d.html';
+          }
+          final assetKey = reqPath.startsWith('/assets/') ? reqPath.substring(1) : 'assets$reqPath';
+          final data = await rootBundle.load(assetKey);
+          final bytes = data.buffer.asUint8List();
 
-        if (assetKey.endsWith('.html')) {
-          req.response.headers.contentType = ContentType.html;
-        } else if (assetKey.endsWith('.js') || assetKey.endsWith('.mjs')) {
-          req.response.headers.contentType = ContentType('application', 'javascript', charset: 'utf-8');
-        } else if (assetKey.endsWith('.glb')) {
-          req.response.headers.contentType = ContentType('model', 'gltf-binary');
+          if (assetKey.endsWith('.html')) {
+            req.response.headers.contentType = ContentType.html;
+          } else if (assetKey.endsWith('.js') || assetKey.endsWith('.mjs')) {
+            req.response.headers.contentType = ContentType('application', 'javascript', charset: 'utf-8');
+          } else if (assetKey.endsWith('.glb')) {
+            req.response.headers.contentType = ContentType('model', 'gltf-binary');
+          } else if (assetKey.endsWith('.png')) {
+            req.response.headers.contentType = ContentType('image', 'png');
+          }
+          req.response.headers.set('Access-Control-Allow-Origin', '*');
+          req.response.add(bytes);
+        } catch (_) {
+          req.response.statusCode = HttpStatus.notFound;
+        } finally {
+          await req.response.close();
         }
-        req.response.add(bytes);
-      } catch (_) {
-        req.response.statusCode = HttpStatus.notFound;
-      } finally {
-        await req.response.close();
+      });
+
+      final controller = WebViewController()
+        ..setJavaScriptMode(JavaScriptMode.unrestricted)
+        ..setBackgroundColor(const Color(0xFFF3CD9C))
+        ..setNavigationDelegate(
+          NavigationDelegate(
+            onPageFinished: (_) {
+              _pageReady = true;
+              _pushSnapshot();
+              if (mounted) {
+                setState(() => _showLoader = false);
+              }
+            },
+            onWebResourceError: (_) {
+              if (mounted) {
+                setState(() => _showLoader = false);
+              }
+            },
+          ),
+        )
+        ..loadRequest(Uri.parse('http://127.0.0.1:${server.port}/assets/web3d/scene3d.html'));
+
+      if (mounted) {
+        setState(() => _controller = controller);
       }
-    });
-
-    final controller = WebViewController()
-      ..setJavaScriptMode(JavaScriptMode.unrestricted)
-      ..setBackgroundColor(const Color(0xFFF3CD9C))
-      ..setNavigationDelegate(
-        NavigationDelegate(
-          onPageFinished: (_) {
-            _pageReady = true;
-            _pushSnapshot();
-          },
-        ),
-      )
-      ..loadRequest(Uri.parse('http://127.0.0.1:${server.port}/assets/web3d/scene3d.html'));
-
-    if (mounted) {
-      setState(() => _controller = controller);
+    } catch (_) {
+      if (mounted) {
+        setState(() => _showLoader = false);
+      }
     }
   }
 
@@ -125,6 +150,7 @@ class _GlbStageViewState extends State<GlbStageView> {
   @override
   void dispose() {
     _syncTimer?.cancel();
+    _fallbackTimer?.cancel();
     _server?.close(force: true);
     super.dispose();
   }
@@ -132,11 +158,39 @@ class _GlbStageViewState extends State<GlbStageView> {
   @override
   Widget build(BuildContext context) {
     final controller = _controller;
-    if (controller == null) {
-      return const ColoredBox(color: Color(0xFFF3CD9C));
-    }
-    return IgnorePointer(
-      child: WebViewWidget(controller: controller),
+    return Stack(
+      children: [
+        if (controller == null)
+          const ColoredBox(color: Color(0xFFF3CD9C))
+        else
+          IgnorePointer(child: WebViewWidget(controller: controller)),
+        if (_showLoader)
+          const Positioned.fill(
+            child: IgnorePointer(
+              child: ColoredBox(
+                color: Color(0xFFF3CD9C),
+                child: Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      CircularProgressIndicator(color: Color(0xFFFF6B00)),
+                      SizedBox(height: 12),
+                      Text(
+                        'Opening Chai Tapri...',
+                        style: TextStyle(
+                          color: Color(0xFF4A250C),
+                          fontSize: 15,
+                          fontWeight: FontWeight.w800,
+                          decoration: TextDecoration.none,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
     );
   }
 }
