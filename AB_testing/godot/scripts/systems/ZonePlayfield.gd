@@ -71,75 +71,134 @@ func _process(delta: float) -> void:
 	_update_upgrade_pads(delta)
 
 func _build_ground_plaza() -> void:
-	# Warm sunlit Indian sandstone street courtyard + road strip
+	# Warm sunlit Indian sandstone checkerboard courtyard + terracotta curb + road strip
 	var ground := MeshInstance3D.new()
 	var plane := BoxMesh.new()
-	plane.size = Vector3(24.0, 0.4, 24.0)
+	plane.size = Vector3(22.0, 0.4, 18.0)
 	ground.mesh = plane
-	ground.position = Vector3(0.0, -0.2, 0.0)
-	var mat := StandardMaterial3D.new()
+	ground.position = Vector3(0.0, -0.2, -0.5)
+	var base_col := Color(0.91, 0.79, 0.64)
 	match zone_id:
 		"zone_02_kirana_store":
-			mat.albedo_color = Color(0.86, 0.76, 0.62)
+			base_col = Color(0.91, 0.82, 0.68)
 		"zone_03_surat_textile":
-			mat.albedo_color = Color(0.90, 0.80, 0.66)
+			base_col = Color(0.92, 0.84, 0.72)
 		"zone_04_bengaluru_tech":
-			mat.albedo_color = Color(0.76, 0.83, 0.84)
+			base_col = Color(0.84, 0.89, 0.92)
 		"zone_05_dalal_street_ipo":
-			mat.albedo_color = Color(0.84, 0.79, 0.72)
-		_:
-			mat.albedo_color = Color(0.88, 0.74, 0.58)
+			base_col = Color(0.92, 0.87, 0.78)
+	var mat := StandardMaterial3D.new()
+	mat.albedo_texture = _make_checkerboard_tex(base_col)
+	mat.uv1_scale = Vector3(6.0, 5.0, 1.0)
 	mat.roughness = 0.88
 	ground.material_override = mat
 	add_child(ground)
 
-	# Painted customer queue lane strip leading to serving counter
+	# Terracotta courtyard curb
+	var curb := MeshInstance3D.new()
+	var cmesh := BoxMesh.new()
+	cmesh.size = Vector3(22.0, 0.24, 0.45)
+	curb.mesh = cmesh
+	curb.position = Vector3(0.0, 0.10, 7.6)
+	var cmat := StandardMaterial3D.new()
+	cmat.albedo_color = Color(0.72, 0.44, 0.30)
+	cmat.roughness = 0.85
+	curb.material_override = cmat
+	add_child(curb)
+
+	# Painted customer queue lane strip with footprints & arrows leading to serving counter
 	var lane := MeshInstance3D.new()
 	var lmesh := BoxMesh.new()
-	lmesh.size = Vector3(1.4, 0.02, 5.8)
+	lmesh.size = Vector3(1.5, 0.02, 5.8)
 	lane.mesh = lmesh
 	lane.position = Vector3(1.4, 0.015, 4.1)
 	var lmat := StandardMaterial3D.new()
-	lmat.albedo_color = Color(1.0, 0.96, 0.88)
+	lmat.albedo_texture = _make_queue_lane_tex()
+	lmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	lmat.roughness = 0.9
 	lane.material_override = lmat
 	add_child(lane)
 
-	# Roadside asphalt strip along front (+Z) + curb
+	# Roadside asphalt strip along front (+Z)
 	var road := MeshInstance3D.new()
 	var rmesh := BoxMesh.new()
-	rmesh.size = Vector3(24.0, 0.04, 4.4)
+	rmesh.size = Vector3(26.0, 0.04, 4.8)
 	road.mesh = rmesh
-	road.position = Vector3(0.0, 0.02, 9.6)
+	road.position = Vector3(0.0, 0.02, 10.2)
 	var rmat := StandardMaterial3D.new()
 	rmat.albedo_color = Color(0.24, 0.26, 0.30)
 	rmat.roughness = 0.92
 	road.material_override = rmat
 	add_child(road)
 
-	# Surrounding Indian bazaar shophouses for rich architectural backdrop
-	for i in [-2, -1, 1, 2]:
+	# Surrounding Indian bazaar shophouses with balconies & marigolds
+	for i in [-2, -1, 0, 1, 2]:
+		var h := 5.6 + float(absi(i) % 2) * 1.1
 		var house := MeshInstance3D.new()
 		var hbox := BoxMesh.new()
-		hbox.size = Vector3(4.8, 5.2, 4.2)
+		hbox.size = Vector3(4.8, h, 3.8)
 		house.mesh = hbox
-		house.position = Vector3(i * 6.4, 2.6, -11.5)
+		house.position = Vector3(i * 5.2, h * 0.5, -9.6)
 		var hmat := StandardMaterial3D.new()
-		hmat.albedo_color = Color(0.89, 0.73, 0.55) if (absi(i) % 2 == 1) else Color(0.82, 0.62, 0.44)
+		hmat.albedo_color = Color(0.90, 0.76, 0.58) if (absi(i) % 2 == 1) else Color(0.84, 0.65, 0.46)
 		hmat.roughness = 0.85
 		house.material_override = hmat
 		add_child(house)
 
 		var awning := MeshInstance3D.new()
 		var amesh := BoxMesh.new()
-		amesh.size = Vector3(4.2, 0.2, 1.2)
+		amesh.size = Vector3(4.1, 0.2, 1.2)
 		awning.mesh = amesh
-		awning.position = Vector3(i * 6.4, 2.3, -9.0)
+		awning.position = Vector3(i * 5.2, 2.35, -7.4)
 		awning.rotation_degrees.x = 15.0
 		var amat := StandardMaterial3D.new()
-		amat.albedo_color = Color(0.06, 0.46, 0.56) if i < 0 else Color(0.90, 0.36, 0.08)
+		amat.albedo_color = Color(0.06, 0.46, 0.56) if absi(i) % 2 == 0 else Color(0.90, 0.36, 0.08)
 		awning.material_override = amat
 		add_child(awning)
+
+		var balcony := MeshInstance3D.new()
+		var bmesh := BoxMesh.new()
+		bmesh.size = Vector3(2.8, 0.48, 0.72)
+		balcony.mesh = bmesh
+		balcony.position = Vector3(i * 5.2, 3.7, -7.6)
+		var bmat := StandardMaterial3D.new()
+		bmat.albedo_color = Color(0.47, 0.21, 0.06)
+		balcony.material_override = bmat
+		add_child(balcony)
+
+func _make_checkerboard_tex(base_col: Color) -> ImageTexture:
+	var img := Image.create(128, 128, false, Image.FORMAT_RGBA8)
+	var alt := base_col.darkened(0.14)
+	var grout := base_col.darkened(0.28)
+	for y in range(128):
+		for x in range(128):
+			var tx := int(x / 32)
+			var ty := int(y / 32)
+			var on_edge := (x % 32) < 2 or (y % 32) < 2
+			if on_edge:
+				img.set_pixel(x, y, grout)
+			elif (tx + ty) % 2 == 1:
+				img.set_pixel(x, y, alt)
+			else:
+				img.set_pixel(x, y, base_col)
+	return ImageTexture.create_from_image(img)
+
+func _make_queue_lane_tex() -> ImageTexture:
+	var img := Image.create(64, 256, false, Image.FORMAT_RGBA8)
+	img.fill(Color(1.0, 0.96, 0.88, 0.14))
+	var line_col := Color(1.0, 0.97, 0.90, 0.82)
+	for y in range(256):
+		for x in range(64):
+			if x < 4 or x > 59 or y < 4 or y > 251:
+				img.set_pixel(x, y, line_col)
+	for step_y in [48, 108, 168, 224]:
+		for dy in range(-10, 10):
+			for dx in range(-12, 13):
+				if abs(dx) <= (10 - dy) / 2 and dy >= -8 and dy <= 4:
+					var px := clampi(32 + dx, 0, 63)
+					var py := clampi(step_y + dy, 0, 255)
+					img.set_pixel(px, py, line_col)
+	return ImageTexture.create_from_image(img)
 
 func _build_zone_glb_props() -> void:
 	match zone_id:
@@ -150,6 +209,21 @@ func _build_zone_glb_props() -> void:
 			_place_glb("res://assets/models/zones/tapri/snack_jar.glb", Vector3(1.5, 0.0, -2.5), 0.95, -10.0)
 			_place_glb("res://assets/models/zones/tapri/plastic_stool.glb", Vector3(-3.6, 0.0, 0.6), 0.75, 10.0)
 			_place_glb("res://assets/models/zones/tapri/plastic_stool.glb", Vector3(-2.2, 0.0, 1.4), 0.75, -20.0)
+			var sign_lbl := Label3D.new()
+			sign_lbl.text = "CHAI TAPRI"
+			sign_lbl.font_size = 52
+			sign_lbl.position = Vector3(0.0, 3.15, -2.1)
+			sign_lbl.modulate = Color(1.0, 0.92, 0.45)
+			sign_lbl.outline_size = 8
+			add_child(sign_lbl)
+			var chalk_lbl := Label3D.new()
+			chalk_lbl.text = "CHAI ₹10"
+			chalk_lbl.font_size = 42
+			chalk_lbl.position = Vector3(-2.4, 0.65, -0.5)
+			chalk_lbl.rotation_degrees.y = 20.0
+			chalk_lbl.modulate = Color(1.0, 1.0, 1.0)
+			chalk_lbl.outline_size = 10
+			add_child(chalk_lbl)
 		"zone_02_kirana_store":
 			_place_glb("res://assets/models/zones/kirana/kirana_counter.glb", Vector3(0.0, 0.0, -2.6), 1.5, 0.0)
 			_place_glb("res://assets/models/zones/kirana/spice_shelf.glb", Vector3(-3.2, 0.0, -4.4), 2.8, 0.0)
@@ -200,7 +274,24 @@ func _build_upgrade_pads() -> void:
 		if pd["id"] in GameManager.purchased_pads:
 			_apply_pad_effect(pd["type"])
 			continue
-		var pad_node := _place_glb("res://assets/models/props/floor_upgrade_pad.glb", pd["pos"], 0.35, 0.0)
+		var pad_node := Node3D.new()
+		pad_node.position = pd["pos"]
+		add_child(pad_node)
+		var pad_mat_mesh := MeshInstance3D.new()
+		var pbox := BoxMesh.new()
+		pbox.size = Vector3(1.55, 0.05, 1.55)
+		pad_mat_mesh.mesh = pbox
+		pad_mat_mesh.position = Vector3(0.0, 0.025, 0.0)
+		var pmat := StandardMaterial3D.new()
+		pmat.albedo_color = Color(0.10, 0.65, 0.30, 0.88)
+		pmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		pmat.emission_enabled = true
+		pmat.emission = Color(0.14, 0.85, 0.42)
+		pmat.emission_energy_multiplier = 0.65
+		pad_mat_mesh.material_override = pmat
+		pad_node.add_child(pad_mat_mesh)
+		var glb_ring := ModelLoader.instantiate_glb("res://assets/models/props/floor_upgrade_pad.glb", 0.28, 0.0)
+		pad_node.add_child(glb_ring)
 		var lbl := Label3D.new()
 		lbl.text = "%s\n%s" % [pd["label"], EconomyManager.format_inr(pd["cost"])]
 		lbl.font_size = 38
@@ -509,20 +600,18 @@ func _place_glb(res_path: String, pos: Vector3, height: float, yaw_deg: float) -
 	return n
 
 func _create_floor_ring(pos: Vector3, color: Color, title: String) -> void:
-	var ring := MeshInstance3D.new()
-	var cyl := CylinderMesh.new()
-	cyl.top_radius = 1.15
-	cyl.bottom_radius = 1.15
-	cyl.height = 0.04
-	ring.mesh = cyl
-	ring.position = pos + Vector3(0.0, 0.02, 0.0)
+	var pad := MeshInstance3D.new()
+	var box := BoxMesh.new()
+	box.size = Vector3(1.65, 0.05, 1.65)
+	pad.mesh = box
+	pad.position = pos + Vector3(0.0, 0.025, 0.0)
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = color
 	mat.emission_enabled = true
 	mat.emission = color
-	mat.emission_energy_multiplier = 0.45
-	ring.material_override = mat
-	add_child(ring)
+	mat.emission_energy_multiplier = 0.35
+	pad.material_override = mat
+	add_child(pad)
 
 	var lbl := Label3D.new()
 	lbl.text = title

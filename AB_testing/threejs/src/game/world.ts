@@ -28,6 +28,8 @@ export interface HudSnapshot {
   activeEventRemaining: number;
   pendingIpoEquity: number;
   incomeMultiplier: number;
+  incomePerSec: number;
+  sprintActive: boolean;
   modelsLoadedCount: number;
 }
 
@@ -145,6 +147,7 @@ export class BharatTycoonWorld {
   private saveAccum = 0;
   private padTickCooldown = 0;
   private modelsLoadedCount = 0;
+  private sprintActive = false;
 
   private onHudUpdate: (snap: HudSnapshot) => void;
   private onOpenDealModal: (offerRupees: number) => void;
@@ -251,6 +254,8 @@ export class BharatTycoonWorld {
     if (next === 'playing') {
       this.keysHeld.clear();
       this.joystickVec.set(0, 0);
+      this.playerRoot.position.set(-0.2, 0, 2.2);
+      this.playerVisual.rotation.y = Math.PI * 0.92;
       this.audio.unlock();
       const z = getZoneById(this.economy.activeZoneId);
       this.audio.playBgm(z.bgmPath);
@@ -262,6 +267,8 @@ export class BharatTycoonWorld {
     } else if (next === 'title') {
       this.keysHeld.clear();
       this.joystickVec.set(0, 0);
+      this.playerRoot.position.set(0.5, 0, 1.5);
+      this.playerVisual.rotation.y = 0.28;
     }
     this.emitHud();
   }
@@ -319,6 +326,14 @@ export class BharatTycoonWorld {
     this.audio.playSfx('sfx_hire_staff', 0.7);
     this.spawnFloater(this.playerRoot.position, '+50% STAFF SPEED!', '#38bdf8');
     this.emitHud();
+  }
+
+  public toggleSprint(): boolean {
+    this.sprintActive = !this.sprintActive;
+    this.audio.playSfx('sfx_ui_tap', 0.5);
+    this.spawnFloater(this.playerRoot.position, this.sprintActive ? 'SPRINT ON!' : 'WALK MODE', '#38bdf8');
+    this.emitHud();
+    return this.sprintActive;
   }
 
   public claimLoginDay(day: number, rupees: number, gems: number): boolean {
@@ -471,16 +486,15 @@ export class BharatTycoonWorld {
       this.scene.add(grate);
     }
 
-    // Surrounding Indian bazaar shophouses with arched windows, wooden shutters, balconies & marigold garlands
-    const facadeColors = ['#e8c398', '#dfa878', '#ead1ad', '#d4a373'];
-    const awningColors = ['#0e7490', '#ea580c', '#15803d', '#b45309'];
-    for (let i = -3; i <= 3; i++) {
-      if (Math.abs(i) <= 1) continue;
+    // Surrounding Indian bazaar shophouses tucked closely behind the courtyard so street balconies & marigold garlands frame the scene
+    const facadeColors = ['#f0d1a8', '#e5b283', '#f2dbb8', '#dca978', '#ead0a8'];
+    const awningColors = ['#0e7490', '#ea580c', '#15803d', '#b45309', '#0f766e'];
+    for (let i = -2; i <= 2; i++) {
       const bGroup = new THREE.Group();
-      const idx = Math.abs(i);
-      const h = 5.4 + (idx % 2) * 1.4;
+      const idx = i + 2;
+      const h = 5.8 + (idx % 2) * 1.4;
       const body = new THREE.Mesh(
-        new THREE.BoxGeometry(5.8, h, 4.8),
+        new THREE.BoxGeometry(5.9, h, 4.6),
         new THREE.MeshStandardMaterial({ color: facadeColors[idx % facadeColors.length], roughness: 0.84 }),
       );
       body.position.y = h * 0.5;
@@ -488,82 +502,97 @@ export class BharatTycoonWorld {
       body.receiveShadow = true;
 
       const cornice = new THREE.Mesh(
-        new THREE.BoxGeometry(6.2, 0.42, 5.2),
-        new THREE.MeshStandardMaterial({ color: '#9a3412', roughness: 0.72 }),
+        new THREE.BoxGeometry(6.3, 0.42, 5.0),
+        new THREE.MeshStandardMaterial({ color: '#a8431b', roughness: 0.72 }),
       );
       cornice.position.y = h + 0.21;
 
       const awning = new THREE.Mesh(
-        new THREE.BoxGeometry(4.8, 0.22, 1.45),
-        new THREE.MeshStandardMaterial({ color: awningColors[idx % awningColors.length], roughness: 0.6 }),
+        new THREE.BoxGeometry(5.0, 0.2, 1.45),
+        new THREE.MeshStandardMaterial({ color: awningColors[idx % awningColors.length], roughness: 0.62 }),
       );
-      awning.position.set(0, 2.45, 2.75);
-      awning.rotation.x = 0.25;
+      awning.position.set(0, 2.55, 2.65);
+      awning.rotation.x = 0.24;
 
-      // Balcony + upper shuttered windows
+      // Carved terrace balcony + jali railing + upper windows
       const balcony = new THREE.Mesh(
-        new THREE.BoxGeometry(3.4, 0.55, 0.9),
-        new THREE.MeshStandardMaterial({ color: '#78350f', roughness: 0.75 }),
+        new THREE.BoxGeometry(3.8, 0.58, 0.95),
+        new THREE.MeshStandardMaterial({ color: '#854d27', roughness: 0.75 }),
       );
-      balcony.position.set(0, 3.85, 2.55);
+      balcony.position.set(0, 3.85, 2.48);
 
       for (const wx of [-1.25, 1.25]) {
         const winFrame = new THREE.Mesh(
-          new THREE.BoxGeometry(0.95, 1.25, 0.14),
-          new THREE.MeshStandardMaterial({ color: '#115e59', roughness: 0.55 }),
+          new THREE.BoxGeometry(0.95, 1.32, 0.14),
+          new THREE.MeshStandardMaterial({ color: '#0f766e', roughness: 0.55 }),
         );
-        winFrame.position.set(wx, 4.35, 2.42);
+        winFrame.position.set(wx, 4.5, 2.34);
         const glass = new THREE.Mesh(
-          new THREE.BoxGeometry(0.65, 0.95, 0.18),
-          new THREE.MeshStandardMaterial({ color: '#bae6fd', emissive: '#f59e0b', emissiveIntensity: 0.18 }),
+          new THREE.BoxGeometry(0.65, 1.0, 0.18),
+          new THREE.MeshStandardMaterial({ color: '#fde68a', emissive: '#f59e0b', emissiveIntensity: 0.28 }),
         );
-        glass.position.set(wx, 4.35, 2.44);
+        glass.position.set(wx, 4.5, 2.36);
         bGroup.add(winFrame, glass);
       }
 
       // Ground shop entrance recess
       const shopFront = new THREE.Mesh(
-        new THREE.BoxGeometry(3.8, 2.1, 0.16),
+        new THREE.BoxGeometry(4.0, 2.15, 0.18),
         new THREE.MeshStandardMaterial({ color: '#451a03', roughness: 0.8 }),
       );
-      shopFront.position.set(0, 1.05, 2.38);
+      shopFront.position.set(0, 1.08, 2.3);
 
-      // Marigold toran spheres under awning
+      // Marigold toran spheres swaying under awning
       for (let m = -3; m <= 3; m++) {
         const marigold = new THREE.Mesh(
           new THREE.SphereGeometry(0.14, 8, 8),
-          new THREE.MeshStandardMaterial({ color: m % 2 === 0 ? '#f97316' : '#facc15', roughness: 0.6 }),
+          new THREE.MeshStandardMaterial({ color: m % 2 === 0 ? '#f97316' : '#facc15', roughness: 0.55 }),
         );
-        marigold.position.set(m * 0.62, 2.24 - Math.cos(m * 0.4) * 0.12, 3.3);
+        marigold.position.set(m * 0.65, 2.28 - Math.cos(m * 0.42) * 0.16, 3.22);
         bGroup.add(marigold);
       }
 
       bGroup.add(body, cornice, awning, balcony, shopFront);
-      bGroup.position.set(i * 7.6, 0, -13.2);
+      bGroup.position.set(i * 6.2, 0, -9.8);
       this.scene.add(bGroup);
     }
 
-    // Stylized low-poly Neem trees framing left/right street edges
+    // Low terracotta bazaar boundary walls flanking left & right plaza edges
+    for (const sideX of [-11.55, 11.55]) {
+      const wall = new THREE.Mesh(
+        new THREE.BoxGeometry(0.5, 0.82, 16.5),
+        new THREE.MeshStandardMaterial({ color: '#c48358', roughness: 0.85 }),
+      );
+      wall.position.set(sideX, 0.41, -0.4);
+      const cap = new THREE.Mesh(
+        new THREE.BoxGeometry(0.68, 0.16, 16.7),
+        new THREE.MeshStandardMaterial({ color: '#9a4d2c', roughness: 0.78 }),
+      );
+      cap.position.set(sideX, 0.88, -0.4);
+      this.scene.add(wall, cap);
+    }
+
+    // Stylized low-poly Neem & Palm trees framing bazaar street
     const treeCoords = [
-      [-12.8, -5.5], [-13.2, 4.2], [12.8, -5.2], [13.2, 4.5], [-10.5, -10.5], [10.5, -10.5],
+      [-10.2, -5.8], [10.2, -5.6], [-12.6, 3.8], [12.6, 4.0], [-7.6, -6.8], [7.6, -6.8],
     ];
     for (const [tx, tz] of treeCoords) {
       const tree = new THREE.Group();
       const trunk = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.24, 0.34, 2.2, 7),
+        new THREE.CylinderGeometry(0.22, 0.32, 2.2, 7),
         new THREE.MeshStandardMaterial({ color: '#6b4423', roughness: 0.9 }),
       );
       trunk.position.y = 1.1;
       const crown1 = new THREE.Mesh(
-        new THREE.DodecahedronGeometry(1.45, 0),
-        new THREE.MeshStandardMaterial({ color: '#2e7d32', roughness: 0.82 }),
+        new THREE.DodecahedronGeometry(1.4, 0),
+        new THREE.MeshStandardMaterial({ color: '#2e7d32', roughness: 0.8 }),
       );
-      crown1.position.set(0, 2.9, 0);
+      crown1.position.set(0, 2.85, 0);
       const crown2 = new THREE.Mesh(
-        new THREE.DodecahedronGeometry(1.05, 0),
-        new THREE.MeshStandardMaterial({ color: '#43a047', roughness: 0.8 }),
+        new THREE.DodecahedronGeometry(1.0, 0),
+        new THREE.MeshStandardMaterial({ color: '#43a047', roughness: 0.78 }),
       );
-      crown2.position.set(0.6, 3.6, 0.3);
+      crown2.position.set(0.55, 3.55, 0.25);
       tree.add(trunk, crown1, crown2);
       tree.position.set(tx, 0, tz);
       this.scene.add(tree);
@@ -595,43 +624,44 @@ export class BharatTycoonWorld {
 
     const zone = getZoneById(zoneId);
 
-    // Sunlit courtyard tile slab
+    // Warm sunlit checkerboard courtyard stone slab + terracotta curb border (matching Concept 05)
     const tileTex = this.createCourtyardTileTexture(zone.groundColor);
     const courtyard = new THREE.Mesh(
-      new THREE.BoxGeometry(22.5, 0.2, 18.5),
+      new THREE.BoxGeometry(22.5, 0.22, 17.5),
       new THREE.MeshStandardMaterial({ map: tileTex, color: '#ffffff', roughness: 0.86 }),
     );
-    courtyard.position.set(0, -0.1, -0.8);
+    courtyard.position.set(0, -0.11, -0.5);
     courtyard.receiveShadow = true;
     this.zoneGroup.add(courtyard);
 
-    // Painted customer queue footprint lane guiding directly toward serving counter
-    const laneMat = new THREE.MeshBasicMaterial({ color: '#fff7eb', transparent: true, opacity: 0.45 });
-    const laneStrip = new THREE.Mesh(new THREE.PlaneGeometry(1.45, 5.8), laneMat);
+    const plazaTrim = new THREE.Mesh(
+      new THREE.BoxGeometry(22.9, 0.16, 17.9),
+      new THREE.MeshStandardMaterial({ color: '#b46942', roughness: 0.84 }),
+    );
+    plazaTrim.position.set(0, -0.14, -0.5);
+    this.zoneGroup.add(plazaTrim);
+
+    // Painted customer queue lane with footsteps + forward arrow (matching Concept 05)
+    const laneTex = this.createQueueLaneTexture();
+    const laneStrip = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.55, 6.2),
+      new THREE.MeshBasicMaterial({ map: laneTex, transparent: true, depthWrite: false }),
+    );
     laneStrip.rotation.x = -Math.PI / 2;
-    laneStrip.position.set(1.5, 0.02, 4.1);
+    laneStrip.position.set(1.5, 0.025, 4.0);
     this.zoneGroup.add(laneStrip);
-    for (let s = 0; s < 4; s++) {
-      const marker = new THREE.Mesh(
-        new THREE.CircleGeometry(0.24, 12),
-        new THREE.MeshBasicMaterial({ color: '#f59e0b', transparent: true, opacity: 0.55 }),
-      );
-      marker.rotation.x = -Math.PI / 2;
-      marker.position.set(1.5, 0.025, 1.5 + s * 1.6);
-      this.zoneGroup.add(marker);
-    }
 
     // Interactive station pads (Brew / Serve / Cash)
     this.addStationRing(BREW_POS, '#f59e0b', zone.stageNumber === 1 ? 'BREW CHAI' : 'PICKUP');
     this.addStationRing(SERVE_POS, '#22c55e', 'SERVE');
     this.addStationRing(CASH_TRAY_POS, '#eab308', 'CASH');
 
-    // Tapri street dressing: potted marigold terracotta planters, canopy string lights, chalkboard & steam puffs
-    this.addStreetPlantersAndSteam(zone.stageNumber);
+    // Tapri street dressing: terracotta marigold planters, signboard, chalkboard, canopy bulbs & steam puffs
+    this.addStreetPlantersAndSteam(zone.stageNumber, zone.shortName);
 
-    // Garage anchor (Tier 1+ always parked visibly right outside)
+    // Garage anchor (Tier 1+ parked right beside the tapri)
     this.garageAnchor = new THREE.Group();
-    this.garageAnchor.position.set(-4.8, 0, 4.4);
+    this.garageAnchor.position.set(-4.6, 0, 4.2);
     this.zoneGroup.add(this.garageAnchor);
     this.refreshGarageModel();
 
@@ -648,9 +678,14 @@ export class BharatTycoonWorld {
       this.createUpgradePad(def);
     }
 
-    // Reset player near center opening facing stall
-    this.playerRoot.position.set(-0.2, 0, 2.2);
-    this.playerVisual.rotation.y = Math.PI * 0.92;
+    // Position Founder for current phase
+    if (this.phase === 'title') {
+      this.playerRoot.position.set(0.5, 0, 1.5);
+      this.playerVisual.rotation.y = 0.28;
+    } else {
+      this.playerRoot.position.set(-0.2, 0, 2.2);
+      this.playerVisual.rotation.y = Math.PI * 0.92;
+    }
 
     if (this.phase === 'playing') {
       this.audio.playBgm(zone.bgmPath);
@@ -660,9 +695,9 @@ export class BharatTycoonWorld {
     this.spawnCustomer(false, true);
   }
 
-  private addStreetPlantersAndSteam(stageNumber: number): void {
+  private addStreetPlantersAndSteam(stageNumber: number, shortName: string): void {
     // Potted terracotta marigold planters flanking the stall
-    for (const [px, pz] of [[-4.1, -2.5], [3.7, -2.5], [-8.8, 2.2]]) {
+    for (const [px, pz] of [[-3.95, -2.55], [3.55, -2.55], [-8.4, 2.1]]) {
       const pot = new THREE.Mesh(
         new THREE.CylinderGeometry(0.32, 0.22, 0.42, 10),
         new THREE.MeshStandardMaterial({ color: '#b45309', roughness: 0.85 }),
@@ -685,15 +720,25 @@ export class BharatTycoonWorld {
     }
 
     if (stageNumber === 1) {
-      // Chalkboard A-frame menu stand & canopy string lights (clear of BREW CHAI ring)
-      const board = new THREE.Mesh(
-        new THREE.BoxGeometry(0.72, 0.95, 0.12),
-        new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.7 }),
+      // Wooden signboard "CHAI TAPRI" on canopy gable + marigold garland + warm fairy bulbs (matching Concept 01 & 05)
+      const signTex = this.createSignTexture(shortName.toUpperCase(), '#f5d9a8', '#5c2d14', '#b45309');
+      const sign = new THREE.Mesh(
+        new THREE.BoxGeometry(2.35, 0.55, 0.12),
+        new THREE.MeshStandardMaterial({ map: signTex, color: '#ffffff', roughness: 0.65 }),
       );
-      board.position.set(-3.85, 0.48, -2.15);
+      sign.position.set(0, 2.95, -1.78);
+      this.zoneGroup.add(sign);
+
+      // Chalkboard A-frame menu stand ("CHAI ₹10") matching Concept 01
+      const chalkTex = this.createSignTexture('CHAI\n₹10', '#1e293b', '#fef3c7', '#b45309');
+      const board = new THREE.Mesh(
+        new THREE.BoxGeometry(0.76, 0.98, 0.09),
+        new THREE.MeshStandardMaterial({ map: chalkTex, color: '#ffffff', roughness: 0.72 }),
+      );
+      board.position.set(-3.85, 0.52, -0.75);
       board.rotation.set(-0.18, 0.42, 0);
       const frame = new THREE.Mesh(
-        new THREE.BoxGeometry(0.82, 1.05, 0.08),
+        new THREE.BoxGeometry(0.86, 1.08, 0.07),
         new THREE.MeshStandardMaterial({ color: '#92400e', roughness: 0.8 }),
       );
       frame.position.copy(board.position);
@@ -703,15 +748,20 @@ export class BharatTycoonWorld {
 
       for (let i = -3; i <= 3; i++) {
         const bulb = new THREE.Mesh(
-          new THREE.SphereGeometry(0.08, 8, 8),
+          new THREE.SphereGeometry(0.085, 8, 8),
           new THREE.MeshStandardMaterial({
             color: '#fef08a',
             emissive: '#f59e0b',
-            emissiveIntensity: 0.85,
+            emissiveIntensity: 0.95,
           }),
         );
-        bulb.position.set(i * 0.64, 2.38 - Math.cos(i * 0.35) * 0.12, -1.78);
-        this.zoneGroup.add(bulb);
+        bulb.position.set(i * 0.62, 2.42 - Math.cos(i * 0.35) * 0.14, -1.72);
+        const garland = new THREE.Mesh(
+          new THREE.SphereGeometry(0.11, 7, 7),
+          new THREE.MeshStandardMaterial({ color: i % 2 === 0 ? '#f97316' : '#facc15', roughness: 0.55 }),
+        );
+        garland.position.set(i * 0.62, 2.26 - Math.cos(i * 0.35) * 0.16, -1.76);
+        this.zoneGroup.add(bulb, garland);
       }
     }
 
@@ -810,22 +860,33 @@ export class BharatTycoonWorld {
     group.position.set(def.x, 0.02, def.z);
     this.zoneGroup.add(group);
 
-    // Immediate visible emerald rim while GLB loads
-    const ring = new THREE.Mesh(
-      new THREE.CylinderGeometry(1.08, 1.15, 0.06, 20),
+    // Sleek rounded-square glowing emerald pad matching Concept 03 & 05
+    const rim = new THREE.Mesh(
+      new THREE.BoxGeometry(1.72, 0.06, 1.72),
       new THREE.MeshStandardMaterial({
         color: '#22c55e',
         emissive: '#16a34a',
-        emissiveIntensity: 0.45,
-        roughness: 0.35,
+        emissiveIntensity: 0.65,
+        roughness: 0.3,
       }),
     );
-    ring.position.y = 0.03;
-    group.add(ring);
+    rim.position.y = 0.03;
+    const innerPad = new THREE.Mesh(
+      new THREE.BoxGeometry(1.42, 0.075, 1.42),
+      new THREE.MeshStandardMaterial({
+        color: '#86efac',
+        emissive: '#22c55e',
+        emissiveIntensity: 0.32,
+        roughness: 0.4,
+      }),
+    );
+    innerPad.position.y = 0.035;
+    group.add(rim, innerPad);
 
-    loadNormalizedGlb('./assets/models/props/floor_upgrade_pad.glb', 0.36)
+    loadNormalizedGlb('./assets/models/props/floor_upgrade_pad.glb', 0.34)
       .then((m) => {
         if (this.destroyed) return;
+        m.position.y = 0.02;
         group.add(m);
         this.modelsLoadedCount++;
       })
@@ -840,19 +901,31 @@ export class BharatTycoonWorld {
   }
 
   private addStationRing(pos: THREE.Vector3, hex: string, title: string): void {
-    const ring = new THREE.Mesh(
-      new THREE.RingGeometry(0.85, 1.12, 28),
-      new THREE.MeshBasicMaterial({ color: hex, side: THREE.DoubleSide }),
+    const base = new THREE.Mesh(
+      new THREE.BoxGeometry(1.75, 0.045, 1.75),
+      new THREE.MeshStandardMaterial({
+        color: hex,
+        emissive: hex,
+        emissiveIntensity: 0.35,
+        roughness: 0.45,
+      }),
     );
-    ring.rotation.x = -Math.PI / 2;
-    ring.position.set(pos.x, 0.03, pos.z);
-    this.zoneGroup.add(ring);
+    base.position.set(pos.x, 0.025, pos.z);
+    const inner = new THREE.Mesh(
+      new THREE.BoxGeometry(1.42, 0.055, 1.42),
+      new THREE.MeshStandardMaterial({
+        color: '#fff7eb',
+        roughness: 0.72,
+      }),
+    );
+    inner.position.set(pos.x, 0.03, pos.z);
+    this.zoneGroup.add(base, inner);
 
     const el = document.createElement('div');
     el.className = 'world-station-tag';
     el.textContent = title;
     this.labelsEl.appendChild(el);
-    this.stationLabels.push({ pos: new THREE.Vector3(pos.x, 0.6, pos.z), el });
+    this.stationLabels.push({ pos: new THREE.Vector3(pos.x, 0.52, pos.z), el });
   }
 
   private refreshGarageModel(): void {
@@ -1076,9 +1149,18 @@ export class BharatTycoonWorld {
     c.width = 256;
     c.height = 256;
     const ctx = c.getContext('2d')!;
+    // Warm alternating sandstone / terracotta stone checkerboard tiles matching Concept 05
     ctx.fillStyle = baseHex;
     ctx.fillRect(0, 0, 256, 256);
-    ctx.strokeStyle = 'rgba(92, 54, 24, 0.16)';
+    ctx.fillStyle = 'rgba(186, 102, 54, 0.22)';
+    for (let y = 0; y < 4; y++) {
+      for (let x = 0; x < 4; x++) {
+        if ((x + y) % 2 === 1) {
+          ctx.fillRect(x * 64 + 2, y * 64 + 2, 60, 60);
+        }
+      }
+    }
+    ctx.strokeStyle = 'rgba(110, 60, 28, 0.22)';
     ctx.lineWidth = 4;
     for (let x = 0; x <= 256; x += 64) {
       ctx.beginPath();
@@ -1098,6 +1180,68 @@ export class BharatTycoonWorld {
     tex.wrapT = THREE.RepeatWrapping;
     tex.repeat.set(6, 5);
     tex.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
+    return tex;
+  }
+
+  private createQueueLaneTexture(): THREE.CanvasTexture {
+    const c = document.createElement('canvas');
+    c.width = 128;
+    c.height = 512;
+    const ctx = c.getContext('2d')!;
+    ctx.clearRect(0, 0, 128, 512);
+    ctx.strokeStyle = 'rgba(255, 248, 232, 0.72)';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(10, 10, 108, 492);
+    ctx.fillStyle = 'rgba(255, 248, 232, 0.78)';
+    for (let y = 96; y <= 410; y += 110) {
+      // Footstep pair
+      ctx.beginPath();
+      ctx.ellipse(46, y, 10, 16, 0, 0, Math.PI * 2);
+      ctx.ellipse(82, y - 16, 10, 16, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Directional chevron pointing toward counter (top = -Z)
+      ctx.beginPath();
+      ctx.moveTo(64, y - 58);
+      ctx.lineTo(44, y - 36);
+      ctx.lineTo(56, y - 36);
+      ctx.lineTo(56, y - 24);
+      ctx.lineTo(72, y - 24);
+      ctx.lineTo(72, y - 36);
+      ctx.lineTo(84, y - 36);
+      ctx.closePath();
+      ctx.fill();
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  private createSignTexture(text: string, bg: string, fg: string, border: string): THREE.CanvasTexture {
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 128;
+    const ctx = c.getContext('2d')!;
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, 256, 128);
+    ctx.strokeStyle = border;
+    ctx.lineWidth = 10;
+    ctx.strokeRect(5, 5, 246, 118);
+    ctx.fillStyle = fg;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const lines = text.split('\n');
+    if (lines.length === 1) {
+      ctx.font = 'bold 34px system-ui, sans-serif';
+      ctx.fillText(lines[0], 128, 64);
+    } else {
+      ctx.font = 'bold 36px system-ui, sans-serif';
+      ctx.fillText(lines[0], 128, 42);
+      ctx.fillStyle = '#fde047';
+      ctx.font = 'bold 42px system-ui, sans-serif';
+      ctx.fillText(lines[1], 128, 90);
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
     return tex;
   }
 
@@ -1207,7 +1351,7 @@ export class BharatTycoonWorld {
     _moveVec.set(ix * 0.78 + iy * 0.62, 0, iy * 0.78 - ix * 0.62);
     if (_moveVec.lengthSq() > 0.001) _moveVec.normalize();
 
-    const moveSpeed = 6.8;
+    const moveSpeed = this.sprintActive ? 9.4 : 6.8;
     const damp = 1 - Math.exp(-14 * dt);
     this.playerVel.x = THREE.MathUtils.lerp(this.playerVel.x, _moveVec.x * moveSpeed, damp);
     this.playerVel.z = THREE.MathUtils.lerp(this.playerVel.z, _moveVec.z * moveSpeed, damp);
@@ -1448,24 +1592,24 @@ export class BharatTycoonWorld {
     const damp = 1 - Math.exp(-6.5 * dt);
     const vw = this.mountEl.clientWidth || window.innerWidth;
     const vh = Math.max(1, this.mountEl.clientHeight || window.innerHeight);
-    const portraitScale = vw / vh < 0.85 ? 1.52 : 1.0;
+    const portraitScale = vw / vh < 0.85 ? 1.32 : 1.0;
 
     if (this.phase === 'title') {
-      // Crisp fixed hero 3/4 isometric diorama angle (zero dizzying orbit/scrolling)
-      const sway = Math.sin(this.elapsedSec * 0.55) * 0.22;
+      // Cozy street-level 3/4 bazaar vista matching Concept 01 (tapri, Founder, chalkboard, vehicle & shophouse balconies)
+      const sway = Math.sin(this.elapsedSec * 0.55) * 0.18;
       _camDesired.set(
-        (9.2 + sway) * portraitScale,
-        10.4 * portraitScale,
-        12.4 * portraitScale,
+        (5.4 + sway) * portraitScale,
+        4.6 * portraitScale,
+        8.6 * portraitScale,
       );
       this.camera.position.lerp(_camDesired, damp);
-      this.camera.lookAt(-0.4, 1.15, 0.2);
+      this.camera.lookAt(-0.3, 2.05, -1.6);
     } else {
-      _camTarget.set(this.playerRoot.position.x, 0.8, this.playerRoot.position.z - 1.2);
+      _camTarget.set(this.playerRoot.position.x, 0.85, this.playerRoot.position.z - 1.1);
       _camDesired.set(
-        _camTarget.x + 10.5 * portraitScale,
-        13.5 * portraitScale,
-        _camTarget.z + 11.5 * portraitScale,
+        _camTarget.x + 8.6 * portraitScale,
+        10.4 * portraitScale,
+        _camTarget.z + 9.4 * portraitScale,
       );
       this.camera.position.lerp(_camDesired, damp);
       if (this.trauma > 0.005) {
@@ -1603,6 +1747,14 @@ export class BharatTycoonWorld {
     else if (this.activeEvent === 'festival_surge') eventLabel = 'DIWALI SURGE — 2x FOOTFALL!';
     else if (this.activeEvent === 'investor_van') eventLabel = 'INVESTOR VAN CASH DROP!';
 
+    const mult = getGlobalIncomeMultiplier(this.economy);
+    const activeEventMult = this.activeEvent === 'vip_rush' ? 5 : 1;
+    const staffBonus =
+      (this.hasChaiMaster ? zone.basePayout * 0.45 : 0) +
+      (this.hasCashier ? zone.basePayout * 0.55 : 0) +
+      (this.hasDeliveryRider ? zone.basePayout * 0.85 : 0);
+    const incomePerSec = Math.round((this.economy.passivePerSec + staffBonus) * mult * activeEventMult);
+
     this.onHudUpdate({
       phase: this.phase,
       economy: this.economy,
@@ -1613,7 +1765,9 @@ export class BharatTycoonWorld {
       activeEventLabel: eventLabel,
       activeEventRemaining: this.activeEventTimer,
       pendingIpoEquity: calculatePendingIpoEquity(this.economy.lifetimeRupees),
-      incomeMultiplier: getGlobalIncomeMultiplier(this.economy),
+      incomeMultiplier: mult,
+      incomePerSec,
+      sprintActive: this.sprintActive,
       modelsLoadedCount: this.modelsLoadedCount,
     });
   }

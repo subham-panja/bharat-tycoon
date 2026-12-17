@@ -3,10 +3,11 @@ import '../game/bharat_flame_game.dart';
 import '../game/tycoon_state.dart';
 
 const _saffron = Color(0xFFFF6B00);
-const _marigold = Color(0xFFFFB703);
-const _emerald = Color(0xFF138808);
-const _darkWood = Color(0xE61F140E);
-const _cream = Color(0xFFFFF8EE);
+const _marigold = Color(0xFFF4B400);
+const _emerald = Color(0xFF16A34A);
+const _navy = Color(0xFF1A243B);
+const _cream = Color(0xFFFFF8EC);
+const _espresso = Color(0xFF2F1A0C);
 
 class BharatOverlays extends StatelessWidget {
   final BharatFlameGame game;
@@ -24,8 +25,7 @@ class BharatOverlays extends StatelessWidget {
             if (s.phase == ScreenPhase.playing || s.phase == ScreenPhase.paused)
               _GameplayHud(game: game),
             if (s.phase == ScreenPhase.paused) _PauseOverlay(game: game),
-            if (s.modal != ActiveModal.none && s.phase == ScreenPhase.playing)
-              _ModalOverlay(game: game),
+            if (s.modal != ActiveModal.none) _ModalOverlay(game: game),
           ],
         );
       },
@@ -45,97 +45,196 @@ class _HomeOverlay extends StatelessWidget {
         gradient: LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          stops: [0.0, 0.25, 0.72, 1.0],
-          colors: [Color(0x661A0E08), Color(0x001A0E08), Color(0x001A0E08), Color(0xAA1A0E08)],
+          stops: [0.0, 0.34, 0.74, 1.0],
+          colors: [Color(0x55160E09), Color(0x00160E09), Color(0x00160E09), Color(0x88160E09)],
         ),
       ),
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 34),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
-            decoration: BoxDecoration(
-              color: const Color(0xE83B1D0F),
-              borderRadius: BorderRadius.circular(22),
-              border: Border.all(color: _marigold, width: 2.5),
+      child: SafeArea(
+        bottom: false,
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+              child: Column(
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      _HomeTopPill('assets/ui/icons/icon_rupee_coin.png', formatINR(s.rupees)),
+                      const SizedBox(width: 8),
+                      _HomeTopPill('assets/ui/icons/icon_gem.png', '${s.gems}'),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  // Ornate Arched Crest matching Concept 01
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 14),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [Color(0xFF223452), Color(0xFF131F34)],
+                      ),
+                      borderRadius: const BorderRadius.vertical(
+                        top: Radius.elliptical(140, 42),
+                        bottom: Radius.circular(24),
+                      ),
+                      border: Border.all(color: _marigold, width: 3.5),
+                      boxShadow: const [
+                        BoxShadow(color: Color(0x88000000), blurRadius: 20, offset: Offset(0, 10)),
+                      ],
+                    ),
+                    child: Column(
+                      children: [
+                        const Text(
+                          'BHARAT\nTYCOON',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: Color(0xFFFFD95A),
+                            fontSize: 28,
+                            height: 0.98,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 1.4,
+                            shadows: [Shadow(color: Color(0xFF7C2D12), offset: Offset(0, 3), blurRadius: 0)],
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 4),
+                          decoration: BoxDecoration(
+                            gradient: const LinearGradient(colors: [Color(0xFFF59E0B), Color(0xFFC2410C)]),
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(color: const Color(0xFFFEF08A), width: 1.8),
+                          ),
+                          child: const Text(
+                            'CHAI TO IPO',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: 2.2,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
-            child: Column(
+            Column(
               children: [
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Image.asset('assets/ui/icons/icon_chai_kulhad.png', width: 44, height: 44),
-                    const SizedBox(width: 10),
-                    const Text(
-                      'BHARAT TYCOON',
-                      style: TextStyle(
-                        color: _marigold,
-                        fontSize: 25,
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: 1.4,
+                Container(
+                  width: 265,
+                  height: 58,
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [Color(0xFF4ADE80), Color(0xFF16A34A), Color(0xFF15803D)],
+                    ),
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: const Color(0xFFFEF08A), width: 3),
+                    boxShadow: const [BoxShadow(color: Color(0x8815803D), blurRadius: 18, offset: Offset(0, 6))],
+                  ),
+                  child: Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(18),
+                      onTap: game.startPlay,
+                      child: Center(
+                        child: Text(
+                          s.customersServed > 0 ? 'CONTINUE ▶' : 'PLAY ▶',
+                          style: const TextStyle(color: Colors.white, fontSize: 23, fontWeight: FontWeight.w900, letterSpacing: 1.8),
+                        ),
                       ),
                     ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: _saffron,
-                    borderRadius: BorderRadius.circular(10),
                   ),
-                  child: const Text(
-                    'CHAI TO IPO',
-                    style: TextStyle(
-                      color: _cream,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: 3,
+                ),
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                  decoration: const BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [Color(0xFF25334D), Color(0xFF182235)],
                     ),
+                    borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+                    border: Border(top: BorderSide(color: _marigold, width: 2)),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceAround,
+                    children: [
+                      _HomeDockTile('assets/ui/icons/icon_zones_map.png', 'Zones', () => game.openModal(ActiveModal.zones)),
+                      _HomeDockTile('assets/ui/icons/icon_garage_auto.png', 'Garage', () => game.openModal(ActiveModal.garage)),
+                      _HomeDockTile('assets/ui/icons/icon_calendar_7day.png', 'Calendar', () => game.openModal(ActiveModal.loginRewards)),
+                      _HomeDockTile('assets/ui/icons/icon_vip_crown.png', 'Pitch Deal', () => game.openModal(ActiveModal.deal)),
+                    ],
                   ),
                 ),
               ],
             ),
-          ),
-          Column(
-            children: [
-              SizedBox(
-                width: 260,
-                height: 58,
-                child: ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: _emerald,
-                    side: const BorderSide(color: _marigold, width: 2),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-                  ),
-                  onPressed: game.startPlay,
-                  child: Text(
-                    s.customersServed > 0 ? 'CONTINUE ▶' : 'PLAY ▶',
-                    style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w900, letterSpacing: 1.5),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  OutlinedButton(
-                    style: OutlinedButton.styleFrom(backgroundColor: const Color(0xAA1F140E)),
-                    onPressed: game.toggleBgm,
-                    child: Text(s.bgmEnabled ? 'Music: ON' : 'Music: OFF', style: const TextStyle(color: _cream)),
-                  ),
-                  const SizedBox(width: 12),
-                  OutlinedButton(
-                    style: OutlinedButton.styleFrom(backgroundColor: const Color(0xAA1F140E)),
-                    onPressed: game.toggleSfx,
-                    child: Text(s.sfxEnabled ? 'SFX: ON' : 'SFX: OFF', style: const TextStyle(color: _cream)),
-                  ),
-                ],
-              ),
-            ],
-          ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _HomeTopPill extends StatelessWidget {
+  final String icon;
+  final String text;
+  const _HomeTopPill(this.icon, this.text);
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+      decoration: BoxDecoration(
+        color: _navy.withValues(alpha: 0.92),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: _marigold, width: 2),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Image.asset(icon, width: 20, height: 20),
+          const SizedBox(width: 6),
+          Text(text, style: const TextStyle(color: _cream, fontSize: 13, fontWeight: FontWeight.w900)),
         ],
+      ),
+    );
+  }
+}
+
+class _HomeDockTile extends StatelessWidget {
+  final String icon;
+  final String label;
+  final VoidCallback onTap;
+  const _HomeDockTile(this.icon, this.label, this.onTap);
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        width: 76,
+        padding: const EdgeInsets.symmetric(vertical: 7),
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: 0.08),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: const Color(0x55FFE8A0), width: 1.5),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Image.asset(icon, width: 28, height: 28),
+            const SizedBox(height: 3),
+            Text(label, style: const TextStyle(color: _cream, fontSize: 11, fontWeight: FontWeight.w800)),
+          ],
+        ),
       ),
     );
   }
@@ -154,94 +253,110 @@ class _GameplayHud extends StatelessWidget {
     return SafeArea(
       child: Stack(
         children: [
-          // Top Bar
+          // Top Warm Ivory Currency Pills + Centered Crimson Stage Ribbon (Concepts 03 & 14)
           Positioned(
-            top: 8,
+            top: 6,
             left: 10,
             right: 10,
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: _darkWood,
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: _marigold, width: 1.5),
-                      ),
-                      child: Row(
-                        children: [
-                          Image.asset('assets/ui/icons/icon_rupee_coin.png', width: 28, height: 28),
-                          const SizedBox(width: 8),
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(formatINR(s.rupees), style: const TextStyle(color: _cream, fontSize: 16, fontWeight: FontWeight.w900)),
-                              Text('${formatINR(s.incomePerSec)}/s', style: const TextStyle(color: Color(0xFF9DF59C), fontSize: 11, fontWeight: FontWeight.w600)),
-                            ],
-                          ),
-                        ],
-                      ),
+                    Row(
+                      children: [
+                        _CreamStatPill(
+                          icon: 'assets/ui/icons/icon_rupee_coin.png',
+                          value: formatINR(s.rupees),
+                          sub: '+${formatINR(s.incomePerSec)}/s',
+                          borderColor: _emerald,
+                          subColor: const Color(0xFF15803D),
+                        ),
+                        const SizedBox(width: 6),
+                        _CreamStatPill(
+                          icon: 'assets/ui/icons/icon_gem.png',
+                          value: '${s.gems}',
+                          sub: 'Gems',
+                          borderColor: const Color(0xFF38BDF8),
+                        ),
+                        const SizedBox(width: 6),
+                        _CreamStatPill(
+                          icon: 'assets/ui/icons/icon_chai_kulhad.png',
+                          value: '${s.carriedItems}/${s.carryCapacity}',
+                          sub: 'Tray',
+                          borderColor: const Color(0xFFD97706),
+                        ),
+                      ],
                     ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                      decoration: BoxDecoration(color: _darkWood, borderRadius: BorderRadius.circular(12)),
-                      child: Column(
-                        children: [
-                          Text(zone.name, style: const TextStyle(color: _marigold, fontSize: 12, fontWeight: FontWeight.bold)),
-                          Text('Tray ${s.carriedItems}/${s.carryCapacity}', style: const TextStyle(color: _cream, fontSize: 11)),
-                        ],
+                    GestureDetector(
+                      onTap: () => game.setPaused(true),
+                      child: Container(
+                        width: 40,
+                        height: 40,
+                        decoration: BoxDecoration(
+                          color: _cream,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: const Color(0xFFC9973B), width: 2),
+                        ),
+                        alignment: Alignment.center,
+                        child: const Text('❚❚', style: TextStyle(color: _espresso, fontWeight: FontWeight.w900, fontSize: 15)),
                       ),
-                    ),
-                    ElevatedButton(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: _darkWood,
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                      ),
-                      onPressed: () => game.setPaused(true),
-                      child: const Text('II', style: TextStyle(color: _marigold, fontWeight: FontWeight.w900)),
                     ),
                   ],
                 ),
+                const SizedBox(height: 6),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(colors: [Color(0xFFDC2626), Color(0xFF991B1B)]),
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: const Color(0xFFFDE047), width: 2),
+                    boxShadow: const [BoxShadow(color: Color(0x44000000), blurRadius: 8)],
+                  ),
+                  child: Text(
+                    'Stage ${s.activeZoneId + 1}: ${zone.name}',
+                    style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w900),
+                  ),
+                ),
                 if (s.riskEvent != RiskEventKind.none) ...[
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 6),
                   GestureDetector(
                     onTap: () {
                       if (s.riskEvent == RiskEventKind.investorVan) game.openModal(ActiveModal.deal);
                     },
                     child: Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                      decoration: BoxDecoration(color: _saffron, borderRadius: BorderRadius.circular(12)),
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                      decoration: BoxDecoration(
+                        gradient: const LinearGradient(colors: [Color(0xFFF59E0B), Color(0xFFB45309)]),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: const Color(0xFFFEF08A), width: 2),
+                      ),
                       child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        mainAxisSize: MainAxisSize.min,
                         children: [
                           Text(
                             switch (s.riskEvent) {
-                              RiskEventKind.vipRush => 'VIP RUSH — Serve Politician for 5x!',
-                              RiskEventKind.investorVan => 'INVESTOR VAN — Tap to Pitch Deal!',
-                              _ => 'DIWALI SURGE — 2x Footfall Active!',
+                              RiskEventKind.vipRush => '★ VIP RUSH — 5x CASH!',
+                              RiskEventKind.investorVan => '★ INVESTOR VAN — TAP TO PITCH!',
+                              _ => '★ DIWALI SURGE — 2x FOOTFALL!',
                             },
-                            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12),
+                            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 12),
                           ),
-                          Text('${s.riskEventTimer.ceil()}s', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900)),
+                          const SizedBox(width: 8),
+                          Text('${s.riskEventTimer.ceil()}s', style: const TextStyle(color: Color(0xFFFEF08A), fontWeight: FontWeight.w900, fontSize: 12)),
                         ],
                       ),
                     ),
                   ),
                 ],
                 if (nextPad != null) ...[
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 5),
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                    decoration: BoxDecoration(color: const Color(0xBB1F140E), borderRadius: BorderRadius.circular(10)),
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                    decoration: BoxDecoration(color: const Color(0xAA1F140E), borderRadius: BorderRadius.circular(8)),
                     child: Text(
                       'Next Pad: ${nextPad.label} (${formatINR(nextPad.remaining)} left)',
-                      style: const TextStyle(color: Color(0xFFFFE5B4), fontSize: 11, fontWeight: FontWeight.w600),
+                      style: const TextStyle(color: Color(0xFFFFE5B4), fontSize: 10, fontWeight: FontWeight.w700),
                     ),
                   ),
                 ],
@@ -259,36 +374,95 @@ class _GameplayHud extends StatelessWidget {
             ),
           ),
 
-          // Right Boost Rail
+          // Right Golden 2x Cash & Quick Actions (Concept 03)
           Positioned(
             right: 10,
-            top: 210,
+            top: 220,
             child: Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
               children: [
-                _SideChip('assets/ui/icons/icon_2x_boost.png', s.boost2xTimer > 0 ? '${s.boost2xTimer.ceil()}s' : '2x', game.activate2xBoost),
-                const SizedBox(height: 10),
-                _SideChip('assets/ui/icons/icon_speed_boost.png', s.speedBoostTimer > 0 ? '${s.speedBoostTimer.ceil()}s' : 'Sprint', game.activateSpeedBoost),
-                const SizedBox(height: 10),
-                _SideChip('assets/ui/icons/icon_investor_van.png', 'Deal', () => game.openModal(ActiveModal.deal)),
+                GestureDetector(
+                  onTap: game.activate2xBoost,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(colors: [Color(0xFFFACC15), Color(0xFFCA8A04)]),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: const Color(0xFFFEF08A), width: 2),
+                      boxShadow: const [BoxShadow(color: Color(0x55000000), blurRadius: 8)],
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Image.asset('assets/ui/icons/icon_2x_boost.png', width: 24, height: 24),
+                        const SizedBox(width: 5),
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text('2x', style: TextStyle(color: Color(0xFF3B1D06), fontSize: 14, fontWeight: FontWeight.w900, height: 1)),
+                            Text(
+                              s.boost2xTimer > 0 ? '${s.boost2xTimer.ceil()}s' : 'CASH',
+                              style: const TextStyle(color: Color(0xFF3B1D06), fontSize: 9, fontWeight: FontWeight.w900),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                GestureDetector(
+                  onTap: game.activateSpeedBoost,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: s.speedBoostTimer > 0 ? const Color(0xFF0284C7) : _cream,
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(color: const Color(0xFFC9973B), width: 1.8),
+                    ),
+                    child: Text(
+                      s.speedBoostTimer > 0 ? '⚡ ${s.speedBoostTimer.ceil()}s' : '⚡ SPRINT',
+                      style: TextStyle(color: s.speedBoostTimer > 0 ? Colors.white : _espresso, fontSize: 10, fontWeight: FontWeight.w900),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                GestureDetector(
+                  onTap: () => game.openModal(ActiveModal.deal),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: _cream,
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(color: const Color(0xFFC9973B), width: 1.8),
+                    ),
+                    child: const Text('★ DEAL', style: TextStyle(color: _espresso, fontSize: 10, fontWeight: FontWeight.w900)),
+                  ),
+                ),
               ],
             ),
           ),
 
-          // Bottom Navigation Dock
+          // Warm Cream Bottom Navigation Dock with Colorful Square Tiles (Concept 14)
           Positioned(
-            left: 0,
-            right: 0,
-            bottom: 0,
+            left: 10,
+            right: 10,
+            bottom: 8,
             child: Container(
-              color: _darkWood,
-              padding: const EdgeInsets.symmetric(vertical: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+              decoration: BoxDecoration(
+                color: const Color(0xF5FFF8EC),
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: const Color(0xFFC9973B), width: 2.2),
+                boxShadow: const [BoxShadow(color: Color(0x55221208), blurRadius: 16)],
+              ),
               child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                mainAxisAlignment: MainAxisAlignment.spaceAround,
                 children: [
-                  _DockItem('assets/ui/icons/icon_zones_map.png', 'Zones', () => game.openModal(ActiveModal.zones)),
-                  _DockItem('assets/ui/icons/icon_garage_auto.png', 'Garage', () => game.openModal(ActiveModal.garage)),
-                  _DockItem('assets/ui/icons/icon_calendar_7day.png', '7-Day', () => game.openModal(ActiveModal.loginRewards)),
-                  _DockItem('assets/ui/icons/icon_ipo_bell.png', 'IPO', () => game.openModal(ActiveModal.ipo)),
+                  _ColorTile('assets/ui/icons/icon_zones_map.png', 'Zones', const Color(0xFF0284C7), () => game.openModal(ActiveModal.zones)),
+                  _ColorTile('assets/ui/icons/icon_garage_auto.png', 'Garage', const Color(0xFFEA580C), () => game.openModal(ActiveModal.garage)),
+                  _ColorTile('assets/ui/icons/icon_calendar_7day.png', '7-Day', const Color(0xFF0D9488), () => game.openModal(ActiveModal.loginRewards)),
+                  _ColorTile('assets/ui/icons/icon_ipo_bell.png', 'IPO', _emerald, () => game.openModal(ActiveModal.ipo)),
                 ],
               ),
             ),
@@ -299,51 +473,75 @@ class _GameplayHud extends StatelessWidget {
   }
 }
 
-class _SideChip extends StatelessWidget {
+class _CreamStatPill extends StatelessWidget {
+  final String icon;
+  final String value;
+  final String sub;
+  final Color borderColor;
+  final Color? subColor;
+  const _CreamStatPill({
+    required this.icon,
+    required this.value,
+    required this.sub,
+    required this.borderColor,
+    this.subColor,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(colors: [Color(0xFFFFFDF8), Color(0xFFF5EAD4)]),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: borderColor, width: 2),
+        boxShadow: const [BoxShadow(color: Color(0x332A1608), blurRadius: 6, offset: Offset(0, 2))],
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Image.asset(icon, width: 20, height: 20),
+          const SizedBox(width: 5),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(value, style: const TextStyle(color: _espresso, fontSize: 13, fontWeight: FontWeight.w900, height: 1.05)),
+              Text(sub, style: TextStyle(color: subColor ?? const Color(0xFF7C5128), fontSize: 9, fontWeight: FontWeight.w800, height: 1.05)),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ColorTile extends StatelessWidget {
   final String icon;
   final String label;
+  final Color tileColor;
   final VoidCallback onTap;
-  const _SideChip(this.icon, this.label, this.onTap);
+  const _ColorTile(this.icon, this.label, this.tileColor, this.onTap);
 
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
       onTap: onTap,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+        width: 74,
+        padding: const EdgeInsets.symmetric(vertical: 5),
         decoration: BoxDecoration(
-          color: _darkWood,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: _marigold),
+          color: tileColor,
+          borderRadius: BorderRadius.circular(13),
+          border: Border.all(color: const Color(0x55000000), width: 1.5),
         ),
         child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Image.asset(icon, width: 28, height: 28),
-            Text(label, style: const TextStyle(color: _cream, fontSize: 10, fontWeight: FontWeight.bold)),
+            Image.asset(icon, width: 24, height: 24),
+            const SizedBox(height: 2),
+            Text(label, style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w900)),
           ],
         ),
-      ),
-    );
-  }
-}
-
-class _DockItem extends StatelessWidget {
-  final String icon;
-  final String label;
-  final VoidCallback onTap;
-  const _DockItem(this.icon, this.label, this.onTap);
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Image.asset(icon, width: 30, height: 30),
-          const SizedBox(height: 2),
-          Text(label, style: const TextStyle(color: _cream, fontSize: 11, fontWeight: FontWeight.bold)),
-        ],
       ),
     );
   }
@@ -357,29 +555,29 @@ class _PauseOverlay extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = game.state;
     return Container(
-      color: const Color(0xBB120B07),
+      color: const Color(0xCC0C0E18),
       alignment: Alignment.center,
       child: Container(
-        width: 300,
+        width: 310,
         padding: const EdgeInsets.all(20),
         decoration: BoxDecoration(
-          color: const Color(0xFF281910),
+          color: const Color(0xFF1D263B),
           borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: _marigold, width: 2),
+          border: Border.all(color: _marigold, width: 2.5),
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Text('PAUSED', style: TextStyle(color: _marigold, fontSize: 24, fontWeight: FontWeight.w900)),
+            const Text('GAME PAUSED', style: TextStyle(color: Color(0xFFFFD95A), fontSize: 22, fontWeight: FontWeight.w900)),
             const SizedBox(height: 6),
-            Text('Served: ${s.customersServed} • Equity: ${s.founderEquity}', style: const TextStyle(color: _cream, fontSize: 13)),
+            Text('Served: ${s.customersServed} • Equity: ${s.founderEquity}%', style: const TextStyle(color: _cream, fontSize: 13)),
             const SizedBox(height: 16),
             SizedBox(
               width: double.infinity,
               child: ElevatedButton(
                 style: ElevatedButton.styleFrom(backgroundColor: _emerald),
                 onPressed: () => game.setPaused(false),
-                child: const Text('RESUME', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                child: const Text('RESUME', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900)),
               ),
             ),
             const SizedBox(height: 10),
@@ -427,39 +625,64 @@ class _ModalOverlay extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = game.state;
     final title = switch (s.modal) {
-      ActiveModal.zones => 'Indian Business Zones',
-      ActiveModal.garage => 'Status Garage',
-      ActiveModal.loginRewards => '7-Day Hustle Streak',
-      ActiveModal.deal => 'Shark Investor Pitch',
-      ActiveModal.ipo => 'Dalal Street IPO Bell',
+      ActiveModal.zones => 'INDIAN BUSINESS ZONES',
+      ActiveModal.garage => 'STATUS GARAGE',
+      ActiveModal.loginRewards => '7-DAY LOGIN REWARDS',
+      ActiveModal.deal => 'DEAL NEGOTIATION',
+      ActiveModal.ipo => 'DALAL STREET IPO 🔔',
       ActiveModal.none => '',
     };
 
     return Container(
-      color: const Color(0xBB120B07),
-      padding: const EdgeInsets.all(18),
+      color: const Color(0xCC0C0E18),
+      padding: const EdgeInsets.all(16),
       alignment: Alignment.center,
       child: Container(
-        height: 480,
+        height: 490,
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
-          color: const Color(0xFF281910),
+          gradient: const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFF222B42), Color(0xFF161D30)]),
           borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: _marigold, width: 2),
+          border: Border.all(color: const Color(0xFFC9973B), width: 2.5),
         ),
         child: Column(
           children: [
+            Container(
+              height: 5,
+              margin: const EdgeInsets.only(bottom: 10),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(4),
+                gradient: const LinearGradient(colors: [_saffron, _marigold, _emerald, _marigold, _saffron]),
+              ),
+            ),
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(title, style: const TextStyle(color: _marigold, fontSize: 19, fontWeight: FontWeight.w900)),
-                TextButton(
-                  onPressed: game.closeModal,
-                  child: const Text('CLOSE', style: TextStyle(color: _cream, fontWeight: FontWeight.bold)),
+                Text(title, style: const TextStyle(color: _cream, fontSize: 17, fontWeight: FontWeight.w900)),
+                Row(
+                  children: [
+                    if (s.modal == ActiveModal.deal)
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        margin: const EdgeInsets.only(right: 6),
+                        decoration: BoxDecoration(color: const Color(0xFFF97316), borderRadius: BorderRadius.circular(999)),
+                        child: const Text('⏱ 10s', style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w900)),
+                      ),
+                    GestureDetector(
+                      onTap: game.closeModal,
+                      child: Container(
+                        width: 30,
+                        height: 30,
+                        decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(8)),
+                        alignment: Alignment.center,
+                        child: const Text('✕', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900)),
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 10),
             Expanded(
               child: switch (s.modal) {
                 ActiveModal.zones => ListView.separated(
@@ -473,7 +696,7 @@ class _ModalOverlay extends StatelessWidget {
                         title: '${z.name} (${z.city})',
                         subtitle: '${z.productName} • Base ${formatINR(z.baseOrderValue)}',
                         btnText: active ? 'ACTIVE' : (owned ? 'VISIT' : formatINR(z.unlockCost)),
-                        btnColor: active ? _emerald : (owned ? _saffron : const Color(0xFF6B4C3B)),
+                        btnColor: active ? _emerald : (owned ? _saffron : const Color(0xFF475569)),
                         onPressed: () => game.selectOrUnlockZone(z.id),
                       );
                     },
@@ -494,91 +717,177 @@ class _ModalOverlay extends StatelessWidget {
                       );
                     },
                   ),
-                ActiveModal.loginRewards => ListView.separated(
-                    itemCount: BharatData.loginRewards.length,
-                    separatorBuilder: (_, __) => const SizedBox(height: 8),
-                    itemBuilder: (_, idx) {
-                      final (day, amt) = BharatData.loginRewards[idx];
-                      final claimed = idx < s.loginDayClaimed;
-                      final claimable = idx == s.loginDayClaimed;
-                      return _RowCard(
-                        title: '$day — ${formatINR(amt)}',
-                        subtitle: '+5 Gems Bonus',
-                        btnText: claimed ? 'CLAIMED' : (claimable ? 'CLAIM' : 'LOCKED'),
-                        btnColor: claimable ? _emerald : const Color(0xFF553A2B),
-                        onPressed: claimable ? game.claimLoginReward : null,
-                      );
-                    },
+                ActiveModal.loginRewards => Column(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          children: [
+                            Expanded(
+                              child: Row(
+                                children: [
+                                  for (var i = 0; i < 4; i++)
+                                    Expanded(child: _DayCard(idx: i, claimed: i < s.loginDayClaimed, current: i == s.loginDayClaimed, onTap: game.claimLoginReward)),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Expanded(
+                              child: Row(
+                                children: [
+                                  for (var i = 4; i < 6; i++)
+                                    Expanded(child: _DayCard(idx: i, claimed: i < s.loginDayClaimed, current: i == s.loginDayClaimed, onTap: game.claimLoginReward)),
+                                  Expanded(flex: 2, child: _DayCard(idx: 6, claimed: 6 < s.loginDayClaimed, current: 6 == s.loginDayClaimed, isDay7: true, onTap: game.claimLoginReward)),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      SizedBox(
+                        width: double.infinity,
+                        height: 48,
+                        child: ElevatedButton(
+                          style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFF97316), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
+                          onPressed: s.loginDayClaimed < BharatData.loginRewards.length ? game.claimLoginReward : null,
+                          child: const Text('CLAIM REWARD', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 15)),
+                        ),
+                      ),
+                    ],
                   ),
                 ActiveModal.deal => Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Image.asset('assets/ui/icons/icon_investor_van.png', width: 64, height: 64),
-                      const SizedBox(height: 12),
                       Text(
-                        'Stop the slider in the green zone to win ${formatINR(s.dealStake * 2.5)}!',
+                        'Lock the needle in SWEET SPOT for ${formatINR(s.dealStake * 2.5)}!',
                         textAlign: TextAlign.center,
-                        style: const TextStyle(color: _cream),
+                        style: const TextStyle(color: Color(0xFFCBD5E1), fontSize: 13),
                       ),
-                      const SizedBox(height: 20),
+                      const SizedBox(height: 16),
+                      const Text('SWEET SPOT', style: TextStyle(color: Color(0xFF4ADE80), fontSize: 12, fontWeight: FontWeight.w900, letterSpacing: 1.5)),
+                      const SizedBox(height: 6),
                       LayoutBuilder(
                         builder: (_, constraints) {
                           final w = constraints.maxWidth;
                           return Container(
-                            height: 32,
+                            height: 26,
                             decoration: BoxDecoration(
-                              color: const Color(0xFF4B2E1E),
-                              borderRadius: BorderRadius.circular(10),
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(color: _cream, width: 2),
+                              gradient: const LinearGradient(
+                                stops: [0.0, 0.18, 0.40, 0.60, 0.82, 1.0],
+                                colors: [Color(0xFFEF4444), Color(0xFFFACC15), Color(0xFF22C55E), Color(0xFF22C55E), Color(0xFFFACC15), Color(0xFFEF4444)],
+                              ),
                             ),
                             child: Stack(
                               children: [
                                 Positioned(
-                                  left: w * 0.36,
-                                  width: w * 0.28,
-                                  top: 0,
-                                  bottom: 0,
-                                  child: Container(color: _emerald),
-                                ),
-                                Positioned(
                                   left: (w - 10) * s.dealCursor.clamp(0, 1),
                                   width: 10,
-                                  top: 0,
-                                  bottom: 0,
-                                  child: Container(color: _marigold),
+                                  top: -3,
+                                  bottom: -3,
+                                  child: Container(decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(4))),
                                 ),
                               ],
                             ),
                           );
                         },
                       ),
-                      const SizedBox(height: 22),
-                      ElevatedButton(
-                        style: ElevatedButton.styleFrom(backgroundColor: _saffron, padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 14)),
-                        onPressed: game.lockDealPitch,
-                        child: const Text('SEAL THE DEAL!', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900)),
+                      const SizedBox(height: 6),
+                      const Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text('LOW', style: TextStyle(color: Color(0xFF94A3B8), fontSize: 11, fontWeight: FontWeight.w800)),
+                          Text('OPTIMAL', style: TextStyle(color: Color(0xFF94A3B8), fontSize: 11, fontWeight: FontWeight.w800)),
+                          Text('HIGH', style: TextStyle(color: Color(0xFF94A3B8), fontSize: 11, fontWeight: FontWeight.w800)),
+                        ],
+                      ),
+                      const SizedBox(height: 20),
+                      SizedBox(
+                        width: double.infinity,
+                        height: 50,
+                        child: ElevatedButton(
+                          style: ElevatedButton.styleFrom(backgroundColor: _emerald, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
+                          onPressed: game.lockDealPitch,
+                          child: const Text('LOCK DEAL', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 16)),
+                        ),
                       ),
                     ],
                   ),
                 ActiveModal.ipo => Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Image.asset('assets/ui/icons/icon_ipo_bell.png', width: 72, height: 72),
-                      const SizedBox(height: 12),
-                      Text('Lifetime Revenue: ${formatINR(s.lifetimeRevenue)}', style: const TextStyle(color: _cream, fontWeight: FontWeight.bold, fontSize: 16)),
-                      Text('Current Equity: ${s.founderEquity} (+${s.founderEquity * 25}% Profit)', style: const TextStyle(color: _marigold)),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                        decoration: BoxDecoration(
+                          gradient: const LinearGradient(colors: [Color(0xFF16A34A), Color(0xFF14532D)]),
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(color: _marigold, width: 2),
+                        ),
+                        child: Text(
+                          '✦ +${s.pendingEquity}% Founder Equity ✦',
+                          style: const TextStyle(color: Color(0xFFFEF08A), fontSize: 18, fontWeight: FontWeight.w900),
+                        ),
+                      ),
                       const SizedBox(height: 10),
-                      Text('Pending Equity: +${s.pendingEquity}', style: const TextStyle(color: Color(0xFF9DF59C), fontWeight: FontWeight.w900, fontSize: 18)),
+                      const Text('LISTING DAY BONUS • BOMBAY STOCK EXCHANGE', style: TextStyle(color: Color(0xFFCBD5E1), fontSize: 11, fontWeight: FontWeight.w800)),
+                      const SizedBox(height: 8),
+                      Text('Lifetime Revenue: ${formatINR(s.lifetimeRevenue)}', style: const TextStyle(color: _cream, fontWeight: FontWeight.bold, fontSize: 14)),
                       const SizedBox(height: 18),
-                      ElevatedButton(
-                        style: ElevatedButton.styleFrom(backgroundColor: _saffron, padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 14)),
-                        onPressed: game.launchIpo,
-                        child: const Text('RING THE IPO BELL', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900)),
+                      SizedBox(
+                        width: double.infinity,
+                        height: 52,
+                        child: ElevatedButton(
+                          style: ElevatedButton.styleFrom(backgroundColor: _marigold, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+                          onPressed: game.launchIpo,
+                          child: const Text('🔔 RING IPO BELL', style: TextStyle(color: Color(0xFF3A1A05), fontWeight: FontWeight.w900, fontSize: 16)),
+                        ),
                       ),
                     ],
                   ),
                 ActiveModal.none => const SizedBox.shrink(),
               },
             ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _DayCard extends StatelessWidget {
+  final int idx;
+  final bool claimed;
+  final bool current;
+  final bool isDay7;
+  final VoidCallback onTap;
+  const _DayCard({required this.idx, required this.claimed, required this.current, this.isDay7 = false, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final (day, amt) = BharatData.loginRewards[idx];
+    return GestureDetector(
+      onTap: current ? onTap : null,
+      child: Container(
+        margin: const EdgeInsets.symmetric(horizontal: 3),
+        padding: const EdgeInsets.all(6),
+        decoration: BoxDecoration(
+          color: isDay7 ? const Color(0x44F4B400) : (current ? const Color(0x33F97316) : Colors.white.withValues(alpha: 0.06)),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: claimed ? _emerald : (isDay7 ? _marigold : (current ? const Color(0xFFF97316) : const Color(0xFF475569))),
+            width: 2,
+          ),
+        ),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Text(day.toUpperCase(), style: const TextStyle(color: Color(0xFFFFD95A), fontSize: 10, fontWeight: FontWeight.w900)),
+            const SizedBox(height: 4),
+            Image.asset(isDay7 ? 'assets/ui/icons/icon_vip_crown.png' : 'assets/ui/icons/icon_rupee_coin.png', width: 24, height: 24),
+            const SizedBox(height: 4),
+            Text(isDay7 ? 'Rare Manager' : formatINR(amt), textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800)),
+            Text(claimed ? '✓ Claimed' : (current ? 'Ready' : ''), style: const TextStyle(color: Color(0xFFCBD5E1), fontSize: 9)),
           ],
         ),
       ),
@@ -605,7 +914,11 @@ class _RowCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(color: const Color(0xFF3A2418), borderRadius: BorderRadius.circular(14)),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
+      ),
       child: Row(
         children: [
           Expanded(
@@ -613,7 +926,7 @@ class _RowCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(title, style: const TextStyle(color: _cream, fontWeight: FontWeight.bold)),
-                Text(subtitle, style: const TextStyle(color: Color(0xFFD7BE9E), fontSize: 12)),
+                Text(subtitle, style: const TextStyle(color: Color(0xFFCBD5E1), fontSize: 12)),
               ],
             ),
           ),

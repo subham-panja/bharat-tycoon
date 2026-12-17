@@ -90,7 +90,7 @@ fun BharatScene3DView(
             }
         }
 
-        // Ground courtyard slab
+        // Ground courtyard slab + terracotta plaza curb + checkerboard stone accent tiles
         val groundColor = Color(
             red = ((zone.groundColorHex shr 16) and 0xFF) / 255f,
             green = ((zone.groundColorHex shr 8) and 0xFF) / 255f,
@@ -108,12 +108,41 @@ fun BharatScene3DView(
                 reflectance = 0.15f
             )
         )
+        for (tx in -3..3) {
+            for (tz in -2..2) {
+                if ((tx + tz) and 1 == 1) {
+                    childNodes += CubeNode(
+                        engine = filamentEngine,
+                        size = Size(2.1f, 0.015f, 2.1f),
+                        center = Position(tx * 2.3f, 0.006f, tz * 2.3f - 0.5f),
+                        materialInstance = materialLoader.createColorInstance(
+                            color = Color(0.76f, 0.48f, 0.30f, 0.4f),
+                            metallic = 0.0f,
+                            roughness = 0.9f,
+                            reflectance = 0.1f
+                        )
+                    )
+                }
+            }
+        }
+        // Terracotta courtyard curb
+        childNodes += CubeNode(
+            engine = filamentEngine,
+            size = Size(18f, 0.22f, 0.4f),
+            center = Position(0f, 0.09f, 5.8f),
+            materialInstance = materialLoader.createColorInstance(
+                color = Color(0.72f, 0.42f, 0.28f, 1f),
+                metallic = 0.0f,
+                roughness = 0.85f,
+                reflectance = 0.12f
+            )
+        )
 
-        // Foreground asphalt road strip + white painted queue lane
+        // Foreground asphalt road strip + painted queue footprints lane
         childNodes += CubeNode(
             engine = filamentEngine,
             size = Size(18f, 0.28f, 3.2f),
-            center = Position(0f, -0.12f, 7.2f),
+            center = Position(0f, -0.12f, 7.6f),
             materialInstance = materialLoader.createColorInstance(
                 color = Color(0.22f, 0.23f, 0.26f, 1f),
                 metallic = 0.0f,
@@ -121,26 +150,28 @@ fun BharatScene3DView(
                 reflectance = 0.1f
             )
         )
-        childNodes += CubeNode(
-            engine = filamentEngine,
-            size = Size(1.3f, 0.02f, 4.4f),
-            center = Position(0f, 0.015f, 3.6f),
-            materialInstance = materialLoader.createColorInstance(
-                color = Color(1f, 0.97f, 0.90f, 1f),
-                metallic = 0.0f,
-                roughness = 0.9f,
-                reflectance = 0.1f
-            )
-        )
-
-        // Surrounding Indian bazaar shophouses + colorful awnings for street backdrop
-        for (bx in listOf(-6.2f, 6.2f)) {
+        for (qz in listOf(1.6f, 2.6f, 3.6f, 4.6f)) {
             childNodes += CubeNode(
                 engine = filamentEngine,
-                size = Size(4.2f, 4.4f, 3.2f),
-                center = Position(bx, 2.2f, -7.8f),
+                size = Size(1.1f, 0.02f, 0.55f),
+                center = Position(0f, 0.018f, qz),
                 materialInstance = materialLoader.createColorInstance(
-                    color = if (bx < 0f) Color(0.89f, 0.72f, 0.54f, 1f) else Color(0.84f, 0.64f, 0.45f, 1f),
+                    color = Color(1f, 0.97f, 0.88f, 1f),
+                    metallic = 0.0f,
+                    roughness = 0.9f,
+                    reflectance = 0.1f
+                )
+            )
+        }
+
+        // Surrounding Indian bazaar shophouses + balconies + marigold spheres
+        for ((idx, bx) in listOf(-5.6f, 0f, 5.6f).withIndex()) {
+            childNodes += CubeNode(
+                engine = filamentEngine,
+                size = Size(4.6f, 5.0f, 3.4f),
+                center = Position(bx, 2.5f, -8.6f),
+                materialInstance = materialLoader.createColorInstance(
+                    color = if (idx % 2 == 0) Color(0.89f, 0.72f, 0.54f, 1f) else Color(0.84f, 0.64f, 0.45f, 1f),
                     metallic = 0.0f,
                     roughness = 0.85f,
                     reflectance = 0.12f
@@ -148,13 +179,24 @@ fun BharatScene3DView(
             )
             childNodes += CubeNode(
                 engine = filamentEngine,
-                size = Size(3.6f, 0.22f, 1.1f),
-                center = Position(bx, 2.1f, -5.8f),
+                size = Size(3.8f, 0.22f, 1.2f),
+                center = Position(bx, 2.25f, -6.5f),
                 materialInstance = materialLoader.createColorInstance(
-                    color = if (bx < 0f) Color(0.06f, 0.46f, 0.56f, 1f) else Color(0.92f, 0.35f, 0.06f, 1f),
+                    color = if (idx % 2 == 0) Color(0.06f, 0.46f, 0.56f, 1f) else Color(0.92f, 0.35f, 0.06f, 1f),
                     metallic = 0.0f,
                     roughness = 0.65f,
                     reflectance = 0.2f
+                )
+            )
+            childNodes += CubeNode(
+                engine = filamentEngine,
+                size = Size(2.6f, 0.48f, 0.7f),
+                center = Position(bx, 3.65f, -6.7f),
+                materialInstance = materialLoader.createColorInstance(
+                    color = Color(0.47f, 0.21f, 0.06f, 1f),
+                    metallic = 0.0f,
+                    roughness = 0.78f,
+                    reflectance = 0.12f
                 )
             )
         }
@@ -287,12 +329,12 @@ fun BharatScene3DView(
                 }
             }
 
-            // Fixed hero 3/4 isometric framing on Home screen (zero scrolling/orbiting) + smooth gameplay follow
+            // Cozy street-level 3/4 vista on Home screen + smooth isometric gameplay follow
             if (s.screen == GameScreen.HOME) {
-                cameraNode.position = Position(4.2f, 9.6f, 10.4f)
-                cameraNode.lookAt(Position(-0.2f, 0.8f, 0.0f))
+                cameraNode.position = Position(4.8f, 5.2f, 8.2f)
+                cameraNode.lookAt(Position(-0.2f, 1.2f, -1.2f))
             } else {
-                cameraNode.position = Position(s.playerX * 0.55f + 2.5f, 11.2f, s.playerZ * 0.45f + 11.2f)
+                cameraNode.position = Position(s.playerX * 0.55f + 2.5f, 10.4f, s.playerZ * 0.45f + 10.4f)
                 cameraNode.lookAt(Position(s.playerX * 0.55f, 0.4f, s.playerZ * 0.45f))
             }
 

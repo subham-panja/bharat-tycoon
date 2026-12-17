@@ -20,10 +20,43 @@ func _ready() -> void:
 	EventBus.risk_event_started.connect(_on_event_started)
 	EventBus.risk_event_ended.connect(_on_event_ended)
 	_on_currency_changed(EconomyManager.rupees, EconomyManager.gems, EconomyManager.founder_equity_pct)
+	_apply_concept_theme()
 	event_banner.visible = false
 	pause_overlay.visible = false
 	home_overlay.visible = true
 	get_tree().paused = true
+
+func _apply_concept_theme() -> void:
+	var play_btn := home_overlay.get_node_or_null("VBox/PlayBtn") as Button
+	if play_btn:
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(0.09, 0.64, 0.29)
+		sb.border_color = Color(0.99, 0.94, 0.54)
+		sb.set_border_width_all(3)
+		sb.set_corner_radius_all(16)
+		play_btn.add_theme_stylebox_override("normal", sb)
+		play_btn.add_theme_font_size_override("font_size", 28)
+		play_btn.text = "PLAY ▶"
+	var title_lbl := home_overlay.get_node_or_null("VBox/Title") as Label
+	if title_lbl:
+		title_lbl.add_theme_color_override("font_color", Color(1.0, 0.85, 0.35))
+		title_lbl.add_theme_font_size_override("font_size", 36)
+	var boost_btn := get_node_or_null("SafeArea/BottomDock/BoostButton") as Button
+	if boost_btn:
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(0.96, 0.72, 0.05)
+		sb.border_color = Color(0.99, 0.94, 0.54)
+		sb.set_border_width_all(2)
+		sb.set_corner_radius_all(14)
+		boost_btn.add_theme_stylebox_override("normal", sb)
+	var garage_btn := get_node_or_null("SafeArea/BottomDock/GarageButton") as Button
+	if garage_btn:
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(0.92, 0.35, 0.06)
+		sb.border_color = Color(0.99, 0.85, 0.55)
+		sb.set_border_width_all(2)
+		sb.set_corner_radius_all(14)
+		garage_btn.add_theme_stylebox_override("normal", sb)
 
 func _process(_delta: float) -> void:
 	if _player == null:

@@ -3,7 +3,7 @@ class_name IsometricCameraRig
 
 @export var target_path: NodePath
 @export var follow_damping: float = 6.5
-@export var base_ortho_size: float = 14.5
+@export var base_ortho_size: float = 12.0
 @export var pitch_degrees: float = -45.0
 @export var yaw_degrees: float = 45.0
 
