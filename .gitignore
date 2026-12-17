@@ -14,6 +14,7 @@ AB_testing/godot/builds/
 AB_testing/godot/export_presets.cfg.bak
 
 # Three.js / Node
+node_modules/
 AB_testing/threejs/node_modules/
 AB_testing/threejs/dist/
 npm-debug.log*

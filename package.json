@@ -1,0 +1,12 @@
+{
+  "name": "bharat-tycoon-chai-to-ipo",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "postinstall": "npm --prefix AB_testing/threejs install",
+    "dev": "npm --prefix AB_testing/threejs run dev",
+    "build": "npm --prefix AB_testing/threejs run build",
+    "lint": "./AB_testing/threejs/node_modules/.bin/tsc -p AB_testing/threejs/tsconfig.json --noEmit",
+    "test": "npm --prefix AB_testing/threejs test"
+  }
+}
