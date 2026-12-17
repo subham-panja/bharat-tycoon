@@ -13,6 +13,9 @@ var carried_items: Array[String] = []
 var _serve_anim_timer: float = 0.0
 var _carry_visuals: Array[Node3D] = []
 var _bob_time: float = 0.0
+var _squash_impact: float = 0.0
+var _carry_pop: float = 0.0
+var _player_rig: Dictionary = {}
 
 func _ready() -> void:
 	add_to_group("player")
@@ -22,6 +25,7 @@ func _ready() -> void:
 			c.queue_free()
 	var founder_model := ModelLoader.instantiate_glb("res://assets/models/characters/founder.glb", 1.72, 0.0)
 	visual_pivot.add_child(founder_model)
+	_player_rig = ModelLoader.build_procedural_rig(founder_model)
 	ModelLoader.play_glb_animation(founder_model, "Idle", true, 0.0)
 	EventBus.zone_unlocked.connect(_on_zone_changed)
 
@@ -30,12 +34,15 @@ func _on_zone_changed(_zone_id: String) -> void:
 	_rebuild_carry_visuals()
 	global_position = Vector3(0.0, 0.0, 4.0)
 	velocity = Vector3.ZERO
+	_squash_impact = 0.18
 
 func trigger_serve_animation() -> void:
 	_serve_anim_timer = 0.55
+	_squash_impact = 0.18
 
 func _physics_process(delta: float) -> void:
-	_bob_time += delta
+	var dt := minf(delta, 0.05)
+	_bob_time += dt
 	var input_dir := joystick_vector
 	if input_dir.length_squared() < 0.01:
 		input_dir = Input.get_vector("move_left", "move_right", "move_up", "move_down")
@@ -45,12 +52,13 @@ func _physics_process(delta: float) -> void:
 	if iso_dir.length_squared() > 0.001:
 		iso_dir = iso_dir.normalized()
 
+	var is_sprinting := Input.is_action_pressed("boost_dash")
 	var speed := base_move_speed + GameManager.get_garage_speed_bonus()
-	if Input.is_action_pressed("boost_dash"):
+	if is_sprinting:
 		speed *= 1.35
 
-	velocity.x = lerpf(velocity.x, iso_dir.x * speed, 1.0 - exp(-14.0 * delta))
-	velocity.z = lerpf(velocity.z, iso_dir.z * speed, 1.0 - exp(-14.0 * delta))
+	velocity.x = lerpf(velocity.x, iso_dir.x * speed, 1.0 - exp(-14.0 * dt))
+	velocity.z = lerpf(velocity.z, iso_dir.z * speed, 1.0 - exp(-14.0 * dt))
 	velocity.y = 0.0
 	move_and_slide()
 	global_position.y = 0.0
@@ -75,29 +83,54 @@ func _physics_process(delta: float) -> void:
 	global_position.z = clampf(global_position.z, -8.3, 10.1)
 
 	if _serve_anim_timer > 0.0:
-		_serve_anim_timer = maxf(0.0, _serve_anim_timer - delta)
+		_serve_anim_timer = maxf(0.0, _serve_anim_timer - dt)
+	_squash_impact = lerpf(_squash_impact, 0.0, 1.0 - exp(-12.0 * dt))
+	_carry_pop = lerpf(_carry_pop, 0.0, 1.0 - exp(-10.0 * dt))
 
-	# Animate carried tray items swaying smoothly while hustling
+	# Animate carried tray items swaying smoothly + pop pulse while hustling
+	var tray_s := 1.0 + _carry_pop * 0.36
+	carry_anchor.scale = Vector3(tray_s, tray_s, tray_s)
 	for i in range(_carry_visuals.size()):
 		var item_node := _carry_visuals[i]
 		if is_instance_valid(item_node):
-			item_node.position.x = sin(_bob_time * 5.0 + float(i) * 0.55) * 0.025
-			item_node.rotation.y = _bob_time * 1.4 + float(i) * 0.3
+			item_node.position.x = sin(_bob_time * 5.4 + float(i) * 0.55) * 0.032
+			item_node.rotation.y = _bob_time * 1.6 + float(i) * 0.3
 
 	var horiz_speed := Vector2(velocity.x, velocity.z).length()
+	var is_carrying := not carried_items.is_empty()
+	var anim_mode := "idle"
 	if horiz_speed > 0.15:
+		anim_mode = "walk"
 		var target_yaw := atan2(velocity.x, velocity.z)
-		visual_pivot.rotation.y = lerp_angle(visual_pivot.rotation.y, target_yaw, 1.0 - exp(-rotation_speed * delta))
-		ModelLoader.play_glb_animation(visual_pivot, "Walk", true, 0.12)
+		visual_pivot.rotation.y = lerp_angle(visual_pivot.rotation.y, target_yaw, 1.0 - exp(-rotation_speed * dt))
+		var anim_spd := 1.48 if is_sprinting else 1.18
+		ModelLoader.play_glb_animation(visual_pivot, "Walk", true, 0.10, anim_spd)
+		# Crisp stride bounce & forward sprint tilt
+		visual_pivot.position.y = absf(sin(_bob_time * (13.5 if is_sprinting else 10.2))) * (0.095 if is_sprinting else 0.065)
+		visual_pivot.rotation.x = lerpf(visual_pivot.rotation.x, 0.16 if is_sprinting else 0.08, 1.0 - exp(-10.0 * dt))
 	elif _serve_anim_timer > 0.0:
-		ModelLoader.play_glb_animation(visual_pivot, "Serve", true, 0.10)
+		anim_mode = "serve"
+		ModelLoader.play_glb_animation(visual_pivot, "Serve", true, 0.08, 1.25)
+		visual_pivot.position.y = lerpf(visual_pivot.position.y, 0.03, 1.0 - exp(-12.0 * dt))
+		visual_pivot.rotation.x = lerpf(visual_pivot.rotation.x, 0.08, 1.0 - exp(-12.0 * dt))
 	else:
-		ModelLoader.play_glb_animation(visual_pivot, "Idle", true, 0.16)
+		ModelLoader.play_glb_animation(visual_pivot, "Idle", true, 0.16, 1.0)
+		visual_pivot.position.y = lerpf(visual_pivot.position.y, 0.0, 1.0 - exp(-12.0 * dt))
+		visual_pivot.rotation.x = lerpf(visual_pivot.rotation.x, 0.0, 1.0 - exp(-12.0 * dt))
+
+	# Volume-preserving squash & stretch
+	var sq_y := 1.0 - _squash_impact * 0.42
+	var sq_xz := 1.0 + _squash_impact * 0.28
+	visual_pivot.scale = Vector3(sq_xz, sq_y, sq_xz)
+
+	ModelLoader.apply_procedural_rig(_player_rig, anim_mode, _bob_time, is_carrying, 1.0 if is_sprinting else 0.0)
 
 func try_pickup_item(item_id: String) -> bool:
 	if carried_items.size() >= max_carry_capacity:
 		return false
 	carried_items.append(item_id)
+	_squash_impact = 0.20
+	_carry_pop = 1.0
 	_rebuild_carry_visuals()
 	return true
 
@@ -106,6 +139,8 @@ func deliver_item(expected_id: String) -> bool:
 	if idx == -1:
 		return false
 	carried_items.remove_at(idx)
+	_squash_impact = 0.16
+	_carry_pop = 0.7
 	_rebuild_carry_visuals()
 	return true
 

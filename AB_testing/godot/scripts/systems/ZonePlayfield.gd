@@ -31,6 +31,17 @@ var _ticker_scroll_idx: float = 0.0
 var _steam_puffs: Array[Dictionary] = []
 var _pad_beacons: Array[Node3D] = []
 var _burst_fx: Array[Dictionary] = []
+var _shockwave_fx: Array[Dictionary] = []
+var _arc_fx: Array[Dictionary] = []
+var _beam_fx: Array[Dictionary] = []
+var _ambient_motes: Array[Dictionary] = []
+var _staff_rigs: Array[Dictionary] = []
+var _traffic_nodes: Array[Dictionary] = []
+var _brew_ring: MeshInstance3D
+var _brew_ring_mat: StandardMaterial3D
+var _step_dust_timer: float = 0.0
+var _drain_coin_timer: float = 0.0
+var _festival_active: bool = false
 
 var _spawn_timer: float = 1.2
 var _brew_timer: float = 0.0
@@ -67,6 +78,8 @@ func _ready() -> void:
 	_build_upgrade_pads()
 	_build_garage()
 	_build_steam_puffs()
+	_build_ambient_motes()
+	_build_street_traffic()
 	_spawn_customer(false, true)
 	_spawn_customer(false, true)
 	EventBus.vehicle_unlocked.connect(_on_vehicle_unlocked)
@@ -79,20 +92,28 @@ func _on_vehicle_unlocked(_tier: int, _name: String) -> void:
 	_refresh_garage()
 
 func _process(delta: float) -> void:
-	_anim_time += delta
-	_animate_stage_effects(delta)
-	_animate_bursts(delta)
+	var dt := minf(delta, 0.05)
+	_anim_time += dt
+	_animate_stage_effects(dt)
+	_animate_bursts(dt)
+	_animate_shockwaves(dt)
+	_animate_arcs(dt)
+	_animate_beams(dt)
+	_animate_ambient_motes(dt)
+	_animate_street_traffic(dt)
+	_animate_staff_rigs()
 
 	if _player == null:
 		_player = get_tree().get_first_node_in_group("player") as PlayerController
 		return
 
-	_update_customer_spawning(delta)
-	_update_customers(delta)
-	_update_player_interactions(delta)
-	_update_staff_automation(delta)
+	_emit_player_step_dust(dt)
+	_update_customer_spawning(dt)
+	_update_customers(dt)
+	_update_player_interactions(dt)
+	_update_staff_automation(dt)
 	_update_cash_pickup()
-	_update_upgrade_pads(delta)
+	_update_upgrade_pads(dt)
 
 func _add_static_collider(pos: Vector3, size: Vector3) -> void:
 	var body := StaticBody3D.new()
@@ -544,21 +565,194 @@ func _spawn_burst(origin: Vector3, color: Color, count: int = 8) -> void:
 	for i in range(count):
 		var mi := MeshInstance3D.new()
 		var sm := SphereMesh.new()
-		sm.radius = 0.11
-		sm.height = 0.22
+		sm.radius = 0.095
+		sm.height = 0.19
 		mi.mesh = sm
 		var mat := StandardMaterial3D.new()
 		mat.albedo_color = color
 		mat.emission_enabled = true
 		mat.emission = color
-		mat.emission_energy_multiplier = 0.85
+		mat.emission_energy_multiplier = 0.95
 		mi.material_override = mat
-		mi.position = origin + Vector3(0.0, 0.5, 0.0)
+		mi.position = origin + Vector3(0.0, 0.35, 0.0)
 		add_child(mi)
-		var angle := (float(i) / float(count)) * TAU + randf_range(-0.3, 0.3)
-		var spd := randf_range(1.8, 3.6)
-		var vel := Vector3(cos(angle) * spd, randf_range(3.2, 5.2), sin(angle) * spd)
-		_burst_fx.append({"node": mi, "vel": vel, "life": 0.72})
+		var angle := (float(i) / float(maxi(1, count))) * TAU + randf_range(-0.3, 0.3)
+		var spd := randf_range(1.8, 3.8)
+		var vel := Vector3(cos(angle) * spd, randf_range(3.2, 5.4), sin(angle) * spd)
+		_burst_fx.append({"node": mi, "vel": vel, "life": 0.68, "max_life": 0.68})
+
+func _spawn_shockwave(origin: Vector3, color: Color, max_radius: float = 2.6) -> void:
+	var mi := MeshInstance3D.new()
+	var tm := TorusMesh.new()
+	tm.inner_radius = 0.42
+	tm.outer_radius = 0.56
+	tm.rings = 24
+	tm.ring_segments = 8
+	mi.mesh = tm
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(color.r, color.g, color.b, 0.88)
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.emission_enabled = true
+	mat.emission = color
+	mat.emission_energy_multiplier = 1.15
+	mi.material_override = mat
+	mi.position = Vector3(origin.x, 0.07, origin.z)
+	mi.scale = Vector3(0.35, 0.35, 0.35)
+	add_child(mi)
+	_shockwave_fx.append({"node": mi, "mat": mat, "life": 0.52, "max_life": 0.52, "max_radius": max_radius})
+
+func _spawn_arc_fx(from_pos: Vector3, to_pos: Vector3, color: Color, is_coin: bool = true, count: int = 1) -> void:
+	for i in range(count):
+		var mi := MeshInstance3D.new()
+		if is_coin:
+			var cm := CylinderMesh.new()
+			cm.top_radius = 0.16
+			cm.bottom_radius = 0.16
+			cm.height = 0.06
+			mi.mesh = cm
+		else:
+			var sm := SphereMesh.new()
+			sm.radius = 0.15
+			sm.height = 0.30
+			mi.mesh = sm
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = color
+		mat.metallic = 0.65 if is_coin else 0.15
+		mat.roughness = 0.25 if is_coin else 0.5
+		mat.emission_enabled = true
+		mat.emission = color
+		mat.emission_energy_multiplier = 0.7
+		mi.material_override = mat
+		var jitter := Vector3(randf_range(-0.18, 0.18), 0.0, randf_range(-0.18, 0.18)) if count > 1 else Vector3.ZERO
+		mi.position = from_pos + jitter
+		add_child(mi)
+		_arc_fx.append({
+			"node": mi,
+			"from": from_pos + jitter,
+			"to": to_pos,
+			"t": -float(i) * 0.035,
+			"dur": 0.36 if is_coin else 0.30,
+			"arc_h": (1.55 + randf_range(0.0, 0.5)) if is_coin else 1.25,
+			"is_coin": is_coin,
+		})
+
+func _spawn_unlock_beam(origin: Vector3, color: Color) -> void:
+	var mi := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.18
+	cm.bottom_radius = 0.68
+	cm.height = 4.6
+	mi.mesh = cm
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(color.r, color.g, color.b, 0.55)
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.emission_enabled = true
+	mat.emission = color
+	mat.emission_energy_multiplier = 1.4
+	mi.material_override = mat
+	mi.position = Vector3(origin.x, 2.3, origin.z)
+	add_child(mi)
+	_beam_fx.append({"node": mi, "mat": mat, "life": 0.78, "max_life": 0.78})
+
+func _pop_in_node(node: Node3D) -> void:
+	if node == null or not is_instance_valid(node):
+		return
+	node.scale = Vector3(0.06, 0.06, 0.06)
+	var tw := node.create_tween()
+	tw.tween_property(node, "scale", Vector3(1.18, 1.18, 1.18), 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(node, "scale", Vector3.ONE, 0.14)
+
+func _build_ambient_motes() -> void:
+	for i in range(20):
+		var mi := MeshInstance3D.new()
+		var sm := SphereMesh.new()
+		sm.radius = 0.042
+		sm.height = 0.084
+		mi.mesh = sm
+		var mat := StandardMaterial3D.new()
+		var warm := Color(0.99, 0.88, 0.52) if (i % 2 == 0) else Color(1.0, 0.96, 0.80)
+		mat.albedo_color = warm
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.emission_enabled = true
+		mat.emission = warm
+		mat.emission_energy_multiplier = 1.0
+		mi.material_override = mat
+		var base_pos := Vector3(randf_range(-8.5, 8.5), randf_range(0.6, 3.6), randf_range(-6.0, 7.0))
+		mi.position = base_pos
+		add_child(mi)
+		_ambient_motes.append({"node": mi, "mat": mat, "base": base_pos, "phase": randf_range(0.0, TAU), "idx": i})
+
+func _animate_ambient_motes(_delta: float) -> void:
+	for m in _ambient_motes:
+		var node: MeshInstance3D = m["node"]
+		var mat: StandardMaterial3D = m["mat"]
+		var base: Vector3 = m["base"]
+		var phase := float(m["phase"])
+		var t := _anim_time * 0.85 + phase
+		node.position = base + Vector3(sin(t) * 0.35, sin(t * 1.4 + phase) * 0.28, cos(t * 0.9) * 0.35)
+		if _festival_active:
+			var fcol := Color(1.0, 0.58, 0.12) if (int(m["idx"]) % 2 == 0) else Color(0.96, 0.24, 0.56)
+			mat.albedo_color = fcol
+			mat.emission = fcol
+			mat.emission_energy_multiplier = 1.5
+		else:
+			var wcol := Color(0.99, 0.88, 0.52) if (int(m["idx"]) % 2 == 0) else Color(1.0, 0.96, 0.80)
+			mat.albedo_color = wcol
+			mat.emission = wcol
+			mat.emission_energy_multiplier = 0.9
+		mat.albedo_color.a = 0.48 + 0.36 * sin(t * 2.0)
+
+func _build_street_traffic() -> void:
+	var auto := ModelLoader.instantiate_glb("res://assets/models/vehicles/garage_02_auto_rickshaw.glb", 1.75, 90.0)
+	auto.position = Vector3(-13.5, 0.04, 9.6)
+	add_child(auto)
+	_traffic_nodes.append({"node": auto, "dir": 1.0, "speed": 4.4, "z": 9.6, "phase": 0.0})
+
+	var scooter := ModelLoader.instantiate_glb("res://assets/models/zones/kirana/delivery_scooter.glb", 1.35, -90.0)
+	scooter.position = Vector3(13.5, 0.04, 10.8)
+	add_child(scooter)
+	_traffic_nodes.append({"node": scooter, "dir": -1.0, "speed": 5.3, "z": 10.8, "phase": 1.7})
+
+func _animate_street_traffic(delta: float) -> void:
+	for tr in _traffic_nodes:
+		var node: Node3D = tr["node"]
+		var d := float(tr["dir"])
+		node.position.x += d * float(tr["speed"]) * delta
+		node.position.y = 0.04 + absf(sin(_anim_time * 14.0 + float(tr["phase"]))) * 0.028
+		if d > 0.0 and node.position.x > 14.5:
+			node.position.x = -14.5
+		elif d < 0.0 and node.position.x < -14.5:
+			node.position.x = 14.5
+
+func _animate_staff_rigs() -> void:
+	for sr in _staff_rigs:
+		var mode: String = str(sr.get("mode", "serve"))
+		ModelLoader.apply_procedural_rig(sr["rig"], mode, _anim_time + float(sr.get("phase", 0.0)), false, 0.0)
+
+func _emit_player_step_dust(delta: float) -> void:
+	var spd := Vector2(_player.velocity.x, _player.velocity.z).length()
+	if spd < 1.2:
+		_step_dust_timer = 0.0
+		return
+	var sprinting := Input.is_action_pressed("boost_dash")
+	_step_dust_timer -= delta * (1.8 if sprinting else 1.0)
+	if _step_dust_timer <= 0.0:
+		_step_dust_timer = 0.14
+		var dust_col := Color(0.24, 0.94, 0.98) if sprinting else Color(0.92, 0.80, 0.62)
+		var mi := MeshInstance3D.new()
+		var sm := SphereMesh.new()
+		sm.radius = 0.08
+		sm.height = 0.16
+		mi.mesh = sm
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = dust_col
+		mat.emission_enabled = sprinting
+		mat.emission = dust_col
+		mat.emission_energy_multiplier = 0.85 if sprinting else 0.0
+		mi.material_override = mat
+		mi.position = _player.global_position + Vector3(randf_range(-0.18, 0.18), 0.10, randf_range(-0.18, 0.18))
+		add_child(mi)
+		_burst_fx.append({"node": mi, "vel": Vector3(randf_range(-0.4, 0.4), 0.9, randf_range(-0.4, 0.4)), "life": 0.34, "max_life": 0.34})
 
 func _animate_bursts(delta: float) -> void:
 	var i := _burst_fx.size() - 1
@@ -575,8 +769,68 @@ func _animate_bursts(delta: float) -> void:
 			fx["vel"] = vel
 			var n: Node3D = fx["node"]
 			n.position += vel * delta
-			var s := clampf(next_life * 1.4, 0.05, 1.0)
+			var s := clampf(next_life / maxf(0.01, float(fx.get("max_life", 0.72))), 0.05, 1.0)
 			n.scale = Vector3(s, s, s)
+		i -= 1
+
+func _animate_shockwaves(delta: float) -> void:
+	var i := _shockwave_fx.size() - 1
+	while i >= 0:
+		var sw: Dictionary = _shockwave_fx[i]
+		var next_life := float(sw["life"]) - delta
+		sw["life"] = next_life
+		if next_life <= 0.0:
+			(sw["node"] as Node3D).queue_free()
+			_shockwave_fx.remove_at(i)
+		else:
+			var p := 1.0 - next_life / float(sw["max_life"])
+			var sc := lerpf(0.35, float(sw["max_radius"]), 1.0 - pow(1.0 - p, 2.0))
+			var n: Node3D = sw["node"]
+			n.scale = Vector3(sc, sc, sc)
+			(sw["mat"] as StandardMaterial3D).albedo_color.a = (1.0 - p) * 0.85
+		i -= 1
+
+func _animate_arcs(delta: float) -> void:
+	var i := _arc_fx.size() - 1
+	while i >= 0:
+		var arc: Dictionary = _arc_fx[i]
+		var t := float(arc["t"]) + delta
+		arc["t"] = t
+		if t < 0.0:
+			i -= 1
+			continue
+		var dur := float(arc["dur"])
+		var p := t / dur
+		var n: Node3D = arc["node"]
+		if p >= 1.0:
+			n.queue_free()
+			_arc_fx.remove_at(i)
+		else:
+			var from_pos: Vector3 = arc["from"]
+			var to_pos: Vector3 = arc["to"]
+			var pos := from_pos.lerp(to_pos, p)
+			pos.y += sin(p * PI) * float(arc["arc_h"])
+			n.position = pos
+			if bool(arc["is_coin"]):
+				n.rotation.y += delta * 14.0
+				n.rotation.x += delta * 6.0
+		i -= 1
+
+func _animate_beams(delta: float) -> void:
+	var i := _beam_fx.size() - 1
+	while i >= 0:
+		var bm: Dictionary = _beam_fx[i]
+		var next_life := float(bm["life"]) - delta
+		bm["life"] = next_life
+		if next_life <= 0.0:
+			(bm["node"] as Node3D).queue_free()
+			_beam_fx.remove_at(i)
+		else:
+			var p := 1.0 - next_life / float(bm["max_life"])
+			var n: Node3D = bm["node"]
+			var w := lerpf(1.1, 0.25, p)
+			n.scale = Vector3(w, 1.0 + p * 0.65, w)
+			(bm["mat"] as StandardMaterial3D).albedo_color.a = (1.0 - p) * 0.58
 		i -= 1
 
 func _build_interactive_stations() -> void:
@@ -584,6 +838,25 @@ func _build_interactive_stations() -> void:
 	_create_floor_ring(BREW_POS, Color(0.96, 0.62, 0.14), "PREP " + item_label)
 	_create_floor_ring(SERVE_POS, Color(0.14, 0.78, 0.38), "SERVE")
 	_create_floor_ring(CASH_TRAY_POS, Color(0.95, 0.80, 0.15), "CASH")
+
+	# Radial brew progress halo around PREP station
+	_brew_ring = MeshInstance3D.new()
+	var tm := TorusMesh.new()
+	tm.inner_radius = 0.84
+	tm.outer_radius = 1.12
+	tm.rings = 28
+	tm.ring_segments = 8
+	_brew_ring.mesh = tm
+	_brew_ring.position = BREW_POS + Vector3(0.0, 0.07, 0.0)
+	_brew_ring.visible = false
+	_brew_ring_mat = StandardMaterial3D.new()
+	_brew_ring_mat.albedo_color = Color(0.98, 0.76, 0.14, 0.92)
+	_brew_ring_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_brew_ring_mat.emission_enabled = true
+	_brew_ring_mat.emission = Color(0.98, 0.72, 0.12)
+	_brew_ring_mat.emission_energy_multiplier = 1.25
+	_brew_ring.material_override = _brew_ring_mat
+	add_child(_brew_ring)
 
 func _build_upgrade_pads() -> void:
 	var catalog: Array = GameManager.PAD_CATALOG.get(zone_id, [])
@@ -744,18 +1017,45 @@ func _spawn_customer(is_vip: bool, instant_slot: bool = false) -> void:
 	bubble.modulate = Color(1.0, 0.85, 0.2) if is_vip else Color(1.0, 0.96, 0.85)
 	bubble.outline_size = 6
 	root.add_child(bubble)
+
+	var urgent_ring := MeshInstance3D.new()
+	var utm := TorusMesh.new()
+	utm.inner_radius = 0.50
+	utm.outer_radius = 0.64
+	utm.rings = 20
+	utm.ring_segments = 6
+	urgent_ring.mesh = utm
+	urgent_ring.position = Vector3(0.0, 0.06, 0.0)
+	urgent_ring.visible = false
+	var umat := StandardMaterial3D.new()
+	umat.albedo_color = Color(0.96, 0.18, 0.18, 0.85)
+	umat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	umat.emission_enabled = true
+	umat.emission = Color(0.96, 0.18, 0.18)
+	umat.emission_energy_multiplier = 1.15
+	urgent_ring.material_override = umat
+	root.add_child(urgent_ring)
+
+	var rig := ModelLoader.build_procedural_rig(model)
 	ModelLoader.play_glb_animation(model, "Idle" if instant_slot else "Walk", true, 0.0)
 	add_child(root)
+	_pop_in_node(model)
+	if is_vip:
+		_spawn_shockwave(root.position, Color(1.0, 0.82, 0.18), 3.0)
+		_spawn_burst(root.position, Color(1.0, 0.84, 0.22), 10)
 	_customers.append({
 		"node": root,
 		"visual": model,
+		"rig": rig,
 		"waypoints": waypoints,
 		"bubble": bubble,
+		"urgent_ring": urgent_ring,
 		"slot": slot_idx,
 		"state": "waiting" if instant_slot else "walking",
 		"is_vip": is_vip,
 		"patience": 26.0,
 		"celebrate_timer": 0.0,
+		"phase": randf_range(0.0, TAU),
 	})
 
 func _find_free_queue_slot() -> int:
@@ -789,9 +1089,11 @@ func _update_customers(delta: float) -> void:
 		var c: Dictionary = _customers[i]
 		var node: Node3D = c["node"]
 		var visual: Node3D = c["visual"]
+		var urgent_ring: MeshInstance3D = c["urgent_ring"]
 		var wps: Array = c["waypoints"]
 		var target: Vector3 = (wps[0] as Vector3) if not wps.is_empty() else ((QUEUE_SLOTS[c["slot"]] as Vector3) if c["state"] == "walking" else Vector3(11.0, 0.0, 8.6))
 		if c["state"] in ["walking", "leaving"]:
+			urgent_ring.visible = false
 			var diff: Vector3 = target - node.position
 			diff.y = 0.0
 			if diff.length() < 0.25:
@@ -801,6 +1103,7 @@ func _update_customers(delta: float) -> void:
 					wps.clear()
 					c["state"] = "waiting"
 					visual.rotation = Vector3(0.0, PI, 0.0)
+					visual.position.y = 0.0
 					ModelLoader.play_glb_animation(visual, "Idle", true, 0.16)
 				else:
 					node.queue_free()
@@ -815,34 +1118,60 @@ func _update_customers(delta: float) -> void:
 				visual.rotation.y = lerp_angle(visual.rotation.y, target_yaw, 1.0 - exp(-12.0 * delta))
 				if float(c["celebrate_timer"]) > 0.0:
 					c["celebrate_timer"] = maxf(0.0, float(c["celebrate_timer"]) - delta)
-					ModelLoader.play_glb_animation(visual, "Celebrate", true, 0.12)
+					visual.position.y = absf(sin(_anim_time * 13.0 + float(c["phase"]))) * 0.24
+					ModelLoader.play_glb_animation(visual, "Celebrate", true, 0.10, 1.25)
+					ModelLoader.apply_procedural_rig(c["rig"], "celebrate", _anim_time + float(c["phase"]), false, 0.0)
 				else:
-					ModelLoader.play_glb_animation(visual, "Walk", true, 0.14)
+					visual.position.y = absf(sin(_anim_time * 9.5 + float(c["phase"]))) * 0.055
+					ModelLoader.play_glb_animation(visual, "Walk", true, 0.14, 1.15)
+					ModelLoader.apply_procedural_rig(c["rig"], "walk", _anim_time + float(c["phase"]), false, 0.0)
 		elif c["state"] == "waiting":
+			visual.position.y = 0.0
 			ModelLoader.play_glb_animation(visual, "Idle", true, 0.18)
+			ModelLoader.apply_procedural_rig(c["rig"], "idle", _anim_time + float(c["phase"]), false, 0.0)
 			var next_patience := float(c["patience"]) - delta
 			c["patience"] = next_patience
+			if next_patience < 10.0 and next_patience > 0.0:
+				urgent_ring.visible = true
+				var u := 0.92 + 0.18 * sin(_anim_time * 10.0)
+				urgent_ring.scale = Vector3(u, u, u)
+			else:
+				urgent_ring.visible = false
 			if next_patience <= 0.0:
+				urgent_ring.visible = false
 				c["state"] = "leaving"
 				c["waypoints"] = [Vector3(3.0, 0.0, 8.6), Vector3(11.0, 0.0, 8.6)]
 				c["bubble"].text = "TOO SLOW!"
 				c["bubble"].modulate = Color(1.0, 0.35, 0.3)
 				AudioManager.play_sfx("sfx_customer_angry")
+				_spawn_burst(node.position, Color(0.95, 0.25, 0.20), 6)
 				compacted_needed = true
 		i -= 1
 	if compacted_needed:
 		_compact_queue()
 
 func _update_player_interactions(delta: float) -> void:
-	# 1. Brew / Prep stage supply at counter
+	# 1. Brew / Prep stage supply at counter + radial brew progress ring
 	if _player.global_position.distance_to(BREW_POS) < 2.2:
-		_brew_timer += delta * (1.0 + (_boiler_level - 1) * 0.65)
-		if _brew_timer >= 0.42:
+		if _player.carried_items.size() < _player.max_carry_capacity:
+			_brew_timer += delta * (1.0 + (_boiler_level - 1) * 0.65)
+			var frac := clampf(_brew_timer / 0.42, 0.08, 1.0)
+			_brew_ring.visible = true
+			var rs := 0.55 + frac * 0.52
+			_brew_ring.scale = Vector3(rs, rs, rs)
+			_brew_ring_mat.emission_energy_multiplier = 0.8 + frac * 1.4
+			if _brew_timer >= 0.42:
+				_brew_timer = 0.0
+				if _player.try_pickup_item("chai"):
+					_spawn_burst(BREW_POS, Color(0.98, 0.72, 0.18), 6)
+					_spawn_shockwave(BREW_POS, Color(0.98, 0.72, 0.18), 1.8)
+					AudioManager.play_sfx("sfx_chai_pour", 0.08, -4.0)
+		else:
 			_brew_timer = 0.0
-			if _player.try_pickup_item("chai"):
-				AudioManager.play_sfx("sfx_chai_pour", 0.08, -4.0)
+			_brew_ring.visible = false
 	else:
 		_brew_timer = 0.0
+		_brew_ring.visible = false
 
 	# 2. Serve queued customers when carrying supply near counter
 	if _player.global_position.distance_to(SERVE_POS) < 2.4 and _player.carried_items.size() > 0:
@@ -857,14 +1186,18 @@ func _serve_next_waiting_customer(by_player: bool) -> bool:
 		if c["state"] == "waiting":
 			c["state"] = "leaving"
 			c["celebrate_timer"] = 0.9
+			c["urgent_ring"].visible = false
 			c["waypoints"] = [Vector3(3.0, 0.0, 8.6), Vector3(11.0, 0.0, 8.6)]
 			c["bubble"].text = "SHUKRIYA!"
 			c["bubble"].modulate = Color(0.45, 1.0, 0.55)
 			var vip_mult := 5.0 if c["is_vip"] else 1.0
 			var boiler_mult := 1.0 + (_boiler_level - 1) * 0.5
 			var payout := base_payout * vip_mult * boiler_mult * EconomyManager.get_global_income_multiplier()
+			var cust_pos: Vector3 = (c["node"] as Node3D).position
+			_spawn_arc_fx((_player.global_position if by_player else Vector3(-1.2, 0.0, -1.6)) + Vector3(0.0, 1.35, 0.0), cust_pos + Vector3(0.0, 1.35, 0.0), Color(0.96, 0.68, 0.24), false, 1)
 			_spawn_cash_stack(payout, c["is_vip"])
-			_spawn_burst((c["node"] as Node3D).position, Color(1.0, 0.88, 0.25) if c["is_vip"] else Color(0.35, 0.96, 0.55), 8 if c["is_vip"] else 5)
+			_spawn_burst(cust_pos, Color(1.0, 0.88, 0.25) if c["is_vip"] else Color(0.35, 0.96, 0.55), 10 if c["is_vip"] else 6)
+			_spawn_shockwave(cust_pos, Color(1.0, 0.85, 0.20) if c["is_vip"] else Color(0.25, 0.95, 0.50), 2.8 if c["is_vip"] else 1.8)
 			GameManager.chais_served += 1
 			_compact_queue()
 			if by_player:
@@ -882,6 +1215,7 @@ func _spawn_cash_stack(amount: float, is_vip: bool) -> void:
 	var node := ModelLoader.instantiate_glb("res://assets/models/props/cash_stack_inr.glb", 0.42, randf_range(-12.0, 12.0))
 	node.position = CASH_TRAY_POS + offset
 	add_child(node)
+	_pop_in_node(node)
 	_cash_stacks.append({"node": node, "amount": amount, "is_vip": is_vip})
 
 func _update_cash_pickup() -> void:
@@ -898,6 +1232,8 @@ func _update_cash_pickup() -> void:
 		_cash_stacks.clear()
 		EconomyManager.add_rupees(total, true)
 		_spawn_burst(CASH_TRAY_POS, Color(0.98, 0.82, 0.18), 10 if big else 6)
+		_spawn_shockwave(CASH_TRAY_POS, Color(0.98, 0.82, 0.18), 2.5 if big else 1.8)
+		_spawn_arc_fx(CASH_TRAY_POS + Vector3(0.0, 0.35, 0.0), _player.global_position + Vector3(0.0, 1.35, 0.0), Color(0.98, 0.82, 0.16), true, 8 if big else 5)
 		AudioManager.play_sfx("sfx_cash_stack_big" if (big or total >= base_payout * 4.0) else "sfx_cash_pickup")
 		EventBus.camera_shake_requested.emit(0.22 if big else 0.1)
 
@@ -924,6 +1260,7 @@ func _update_staff_automation(delta: float) -> void:
 			AudioManager.play_sfx("sfx_scooter_deliver", 0.05, -6.0)
 
 func _update_upgrade_pads(delta: float) -> void:
+	var draining_any := false
 	for p in _pads:
 		if p["done"]:
 			continue
@@ -931,6 +1268,11 @@ func _update_upgrade_pads(delta: float) -> void:
 			var remaining := float(p["cost"]) - float(p["paid"])
 			var step := minf(remaining, maxf(float(p["cost"]) * 0.9, 180.0) * delta)
 			if step > 0.0 and EconomyManager.spend_rupees(step):
+				draining_any = true
+				var beacon_node: Node3D = p["beacon"]
+				if is_instance_valid(beacon_node):
+					beacon_node.rotation.y += delta * 6.5
+					beacon_node.position.y = 0.98 + sin(_anim_time * 12.0) * 0.14
 				var new_paid := float(p["paid"]) + step
 				p["paid"] = new_paid
 				GameManager.pad_progress[p["id"]] = new_paid
@@ -948,10 +1290,20 @@ func _update_upgrade_pads(delta: float) -> void:
 						GameManager.purchased_pads.append(p["id"])
 					GameManager.recompute_passive_income()
 					_spawn_burst(p["pos"], Color(0.25, 0.96, 0.55), 14)
+					_spawn_shockwave(p["pos"], Color(0.98, 0.80, 0.18), 3.4)
+					_spawn_unlock_beam(p["pos"], Color(0.98, 0.82, 0.22))
 					_apply_pad_effect(p["type"], true)
 					SaveManager.save_game()
 					EventBus.pad_purchased.emit(p["id"], zone_id, float(p["cost"]))
 					EventBus.camera_shake_requested.emit(0.32)
+	if draining_any:
+		_drain_coin_timer -= delta
+		if _drain_coin_timer <= 0.0:
+			_drain_coin_timer = 0.09
+			for p in _pads:
+				if not p["done"] and _player.global_position.distance_to(p["pos"]) < 1.85:
+					_spawn_arc_fx(_player.global_position + Vector3(0.0, 1.35, 0.0), (p["pos"] as Vector3) + Vector3(0.0, 0.25, 0.0), Color(0.98, 0.82, 0.16), true, 1)
+					break
 
 func _apply_pad_effect(effect_type: String, play_audio: bool = true) -> void:
 	match effect_type:
@@ -961,22 +1313,25 @@ func _apply_pad_effect(effect_type: String, play_audio: bool = true) -> void:
 				AudioManager.play_sfx("sfx_pad_unlock_pop")
 		"seating":
 			_max_queue = 6
+			var spawned_props: Array[Node3D] = []
 			match zone_id:
 				"zone_01_chai_tapri":
-					_place_glb("res://assets/models/zones/tapri/plastic_stool.glb", Vector3(-4.4, 0.0, 2.2), 0.75, 25.0)
-					_place_glb("res://assets/models/zones/tapri/plastic_stool.glb", Vector3(-3.0, 0.0, 3.0), 0.75, -15.0)
+					spawned_props.append(_place_glb("res://assets/models/zones/tapri/plastic_stool.glb", Vector3(-4.4, 0.0, 2.2), 0.75, 25.0))
+					spawned_props.append(_place_glb("res://assets/models/zones/tapri/plastic_stool.glb", Vector3(-3.0, 0.0, 3.0), 0.75, -15.0))
 				"zone_02_kirana_store":
-					_place_glb("res://assets/models/zones/kirana/rice_dal_sacks.glb", Vector3(-4.4, 0.0, 2.2), 1.3, 18.0)
-					_place_glb("res://assets/models/zones/kirana/spice_shelf.glb", Vector3(-3.0, 0.0, 3.1), 1.6, -12.0)
+					spawned_props.append(_place_glb("res://assets/models/zones/kirana/rice_dal_sacks.glb", Vector3(-4.4, 0.0, 2.2), 1.3, 18.0))
+					spawned_props.append(_place_glb("res://assets/models/zones/kirana/spice_shelf.glb", Vector3(-3.0, 0.0, 3.1), 1.6, -12.0))
 				"zone_03_surat_textile":
-					_place_glb("res://assets/models/zones/surat/silk_rolls.glb", Vector3(-4.4, 0.0, 2.2), 1.5, 20.0)
-					_place_glb("res://assets/models/zones/surat/silk_rolls.glb", Vector3(-2.9, 0.0, 3.1), 1.5, -20.0)
+					spawned_props.append(_place_glb("res://assets/models/zones/surat/silk_rolls.glb", Vector3(-4.4, 0.0, 2.2), 1.5, 20.0))
+					spawned_props.append(_place_glb("res://assets/models/zones/surat/silk_rolls.glb", Vector3(-2.9, 0.0, 3.1), 1.5, -20.0))
 				"zone_04_bengaluru_tech":
-					_place_glb("res://assets/models/zones/bengaluru/server_rack.glb", Vector3(-4.4, 0.0, 2.2), 1.9, 10.0)
-					_place_glb("res://assets/models/zones/bengaluru/coffee_kiosk.glb", Vector3(-2.8, 0.0, 3.1), 1.7, -15.0)
+					spawned_props.append(_place_glb("res://assets/models/zones/bengaluru/server_rack.glb", Vector3(-4.4, 0.0, 2.2), 1.9, 10.0))
+					spawned_props.append(_place_glb("res://assets/models/zones/bengaluru/coffee_kiosk.glb", Vector3(-2.8, 0.0, 3.1), 1.7, -15.0))
 				"zone_05_dalal_street_ipo":
-					_place_glb("res://assets/models/zones/ipo/bull_statue.glb", Vector3(-4.4, 0.0, 2.2), 1.5, 25.0)
+					spawned_props.append(_place_glb("res://assets/models/zones/ipo/bull_statue.glb", Vector3(-4.4, 0.0, 2.2), 1.5, 25.0))
 			if play_audio:
+				for sp in spawned_props:
+					_pop_in_node(sp)
 				AudioManager.play_sfx("sfx_pad_unlock_pop")
 		"chai_master":
 			if not _has_chai_master:
@@ -984,7 +1339,9 @@ func _apply_pad_effect(effect_type: String, play_audio: bool = true) -> void:
 				var s := _place_glb("res://assets/models/characters/staff_chai_master.glb", Vector3(-1.2, 0.0, -1.6), 1.72, 0.0)
 				ModelLoader.play_glb_animation(s, "Serve", true, 0.0)
 				_staff_nodes.append(s)
+				_staff_rigs.append({"rig": ModelLoader.build_procedural_rig(s), "mode": "serve", "phase": 0.4})
 				if play_audio:
+					_pop_in_node(s)
 					GameManager.staff_hired_count += 1
 					AudioManager.play_sfx("sfx_hire_staff")
 		"cashier":
@@ -993,7 +1350,9 @@ func _apply_pad_effect(effect_type: String, play_audio: bool = true) -> void:
 				var s := _place_glb("res://assets/models/characters/staff_cashier.glb", Vector3(3.6, 0.0, -0.6), 1.70, -25.0)
 				ModelLoader.play_glb_animation(s, "Serve", true, 0.0)
 				_staff_nodes.append(s)
+				_staff_rigs.append({"rig": ModelLoader.build_procedural_rig(s), "mode": "serve", "phase": 1.7})
 				if play_audio:
+					_pop_in_node(s)
 					GameManager.staff_hired_count += 1
 					AudioManager.play_sfx("sfx_hire_staff")
 		"rider":
@@ -1002,7 +1361,9 @@ func _apply_pad_effect(effect_type: String, play_audio: bool = true) -> void:
 				var s := _place_glb("res://assets/models/characters/staff_delivery_rider.glb", Vector3(5.2, 0.0, 4.6), 1.70, -35.0)
 				ModelLoader.play_glb_animation(s, "Idle", true, 0.0)
 				_staff_nodes.append(s)
+				_staff_rigs.append({"rig": ModelLoader.build_procedural_rig(s), "mode": "idle", "phase": 2.9})
 				if play_audio:
+					_pop_in_node(s)
 					GameManager.staff_hired_count += 1
 					AudioManager.play_sfx("sfx_hire_staff")
 		"next_zone":
@@ -1016,6 +1377,8 @@ func _apply_pad_effect(effect_type: String, play_audio: bool = true) -> void:
 			if play_audio:
 				AudioManager.play_sfx("sfx_deal_success")
 				_spawn_burst(Vector3(0.0, 1.8, -1.6), Color(1.0, 0.85, 0.2), 20)
+				_spawn_shockwave(Vector3(0.0, 0.1, -1.6), Color(1.0, 0.85, 0.2), 4.0)
+				_spawn_unlock_beam(Vector3(0.0, 0.0, -1.6), Color(1.0, 0.85, 0.2))
 				EconomyManager.execute_ipo_prestige()
 
 func _place_glb(res_path: String, pos: Vector3, height: float, yaw_deg: float) -> Node3D:
@@ -1051,12 +1414,18 @@ func _on_risk_event_started(event_type: String, _dur: float, _payload: Dictionar
 	if event_type == "vip_rush":
 		_spawn_customer(true)
 	elif event_type == "festival_surge" and _diwali_node:
+		_festival_active = true
 		_diwali_node.visible = true
+		_pop_in_node(_diwali_node)
+		_spawn_shockwave(_diwali_node.position, Color(1.0, 0.58, 0.12), 3.6)
 	elif event_type == "investor_van" and _investor_van_node:
 		_investor_van_node.visible = true
+		_pop_in_node(_investor_van_node)
+		_spawn_shockwave(_investor_van_node.position, Color(0.24, 0.92, 0.55), 3.2)
 
 func _on_risk_event_ended(event_type: String, _success: bool, _reward: float) -> void:
 	if event_type == "festival_surge" and _diwali_node:
+		_festival_active = false
 		_diwali_node.visible = false
 	elif event_type == "investor_van" and _investor_van_node:
 		_investor_van_node.visible = false

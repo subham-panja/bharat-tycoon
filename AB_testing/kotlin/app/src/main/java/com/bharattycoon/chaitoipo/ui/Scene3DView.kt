@@ -22,6 +22,7 @@ import com.bharattycoon.chaitoipo.model.RiskEventType
 import io.github.sceneview.Scene
 import io.github.sceneview.math.Position
 import io.github.sceneview.math.Rotation
+import io.github.sceneview.math.Scale
 import io.github.sceneview.math.Size
 import io.github.sceneview.node.CubeNode
 import io.github.sceneview.node.ModelNode
@@ -32,8 +33,12 @@ import io.github.sceneview.rememberMaterialLoader
 import io.github.sceneview.rememberModelLoader
 import io.github.sceneview.rememberNodes
 import kotlinx.coroutines.yield
+import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 /**
  * Native Google Filament / SceneView 3D Viewport rendering all real .glb models
@@ -81,6 +86,20 @@ fun BharatScene3DView(
     val padRingNodes = remember { mutableStateMapOf<String, ModelNode>() }
     val padPropNodes = remember { mutableStateMapOf<String, ModelNode>() }
     val padBeaconNodes = remember { mutableStateMapOf<String, CubeNode>() }
+    val urgentPadPool = remember { mutableStateListOf<CubeNode>() }
+
+    // Pre-allocated zero-GC VFX pools (no runtime asset/material allocations in onFrame)
+    var brewHaloNode by remember { mutableStateOf<CubeNode?>(null) }
+    var flyProductNode by remember { mutableStateOf<CubeNode?>(null) }
+    var unlockBeamNode by remember { mutableStateOf<CubeNode?>(null) }
+    var trafficAutoNode by remember { mutableStateOf<ModelNode?>(null) }
+    var trafficScooterNode by remember { mutableStateOf<ModelNode?>(null) }
+    val dustPool = remember { mutableStateListOf<CubeNode>() }
+    val burstPool = remember { mutableStateListOf<CubeNode>() }
+    val coinArcPool = remember { mutableStateListOf<CubeNode>() }
+    val shockwavePool = remember { mutableStateListOf<CubeNode>() }
+    val motePool = remember { mutableStateListOf<CubeNode>() }
+
     var sceneReady by remember { mutableStateOf(false) }
 
     // Rebuild static zone architecture whenever activeZoneId or equippedVehicleId changes
@@ -98,6 +117,17 @@ fun BharatScene3DView(
         padRingNodes.clear()
         padPropNodes.clear()
         padBeaconNodes.clear()
+        urgentPadPool.clear()
+        dustPool.clear()
+        burstPool.clear()
+        coinArcPool.clear()
+        shockwavePool.clear()
+        motePool.clear()
+        brewHaloNode = null
+        flyProductNode = null
+        unlockBeamNode = null
+        trafficAutoNode = null
+        trafficScooterNode = null
         heliRotorNode = null
         loomWheelNode = null
         ipoBellNode = null
@@ -468,13 +498,117 @@ fun BharatScene3DView(
                 childNodes += prop
             }
         }
+
+        // Pre-warm crimson urgency floor markers for waiting customers
+        repeat(5) {
+            val u = colorBox(Size(1.25f, 0.04f, 1.25f), Position(0f, -20f, 0f), Color(0xFFEF4444), roughness = 0.35f)
+            urgentPadPool += u
+            childNodes += u
+        }
+
+        // Brew progress indicator bar/pad around brew station
+        val bHalo = colorBox(Size(1.55f, 0.06f, 1.55f), Position(engineController.brewX, -20f, engineController.brewZ), Color(0xFF4ADE80), roughness = 0.3f)
+        brewHaloNode = bHalo
+        childNodes += bHalo
+
+        // Flying served product arc node
+        val prodColor = when (zone.id) {
+            0 -> Color(0xFFD97706)
+            2 -> Color(0xFFEC4899)
+            else -> Color(0xFF38BDF8)
+        }
+        val fProd = colorBox(Size(0.26f, 0.32f, 0.26f), Position(0f, -20f, 0f), prodColor, roughness = 0.35f)
+        flyProductNode = fProd
+        childNodes += fProd
+
+        // Tall golden unlock light beam
+        val beam = colorBox(Size(1.1f, 5.2f, 1.1f), Position(0f, -20f, 0f), Color(0xFFFDE047), metallic = 0.2f, roughness = 0.2f)
+        unlockBeamNode = beam
+        childNodes += beam
+
+        // Pre-warm dust/sprint puffs, burst confetti, parabolic coins, shockwaves & sunlit motes
+        repeat(14) { i ->
+            val col = if (i % 3 == 0) Color(0xFF38BDF8) else if (i % 3 == 1) Color(0xFFFACC15) else Color(0xFFF5E2C4)
+            val d = colorBox(Size(0.20f, 0.20f, 0.20f), Position(0f, -20f, 0f), col, roughness = 0.6f)
+            dustPool += d
+            childNodes += d
+        }
+        val burstCols = listOf(Color(0xFF4ADE80), Color(0xFFFACC15), Color(0xFFFF6B00), Color(0xFF38BDF8), Color(0xFFEC4899))
+        repeat(24) { i ->
+            val b = colorBox(Size(0.18f, 0.18f, 0.08f), Position(0f, -20f, 0f), burstCols[i % burstCols.size], roughness = 0.4f)
+            burstPool += b
+            childNodes += b
+        }
+        repeat(14) { i ->
+            val c = colorBox(Size(0.22f, 0.08f, 0.22f), Position(0f, -20f, 0f), if (i % 3 == 0) Color(0xFF4ADE80) else Color(0xFFFACC15), metallic = 0.7f, roughness = 0.25f)
+            coinArcPool += c
+            childNodes += c
+        }
+        repeat(6) { i ->
+            val s = colorBox(Size(1.2f, 0.045f, 1.2f), Position(0f, -20f, 0f), if (i % 2 == 0) Color(0xFF4ADE80) else Color(0xFFFACC15), roughness = 0.3f)
+            shockwavePool += s
+            childNodes += s
+        }
+        repeat(20) { i ->
+            val m = colorBox(Size(0.08f, 0.08f, 0.08f), Position(0f, -20f, 0f), if (i % 2 == 0) Color(0xFFFDE68A) else Color(0xFFFEF3C7), roughness = 0.35f)
+            motePool += m
+            childNodes += m
+        }
+
+        // Foreground street traffic (Auto-Rickshaw & Delivery Scooter cruising past courtyard)
+        safeModel("models/vehicles/garage_02_auto_rickshaw.glb", 1.75f, Position(-9f, 0f, 7.1f), 90f)?.let {
+            trafficAutoNode = it
+            childNodes += it
+        }
+        safeModel("models/zones/kirana/delivery_scooter.glb", 1.35f, Position(9f, 0f, 8.1f), -90f)?.let {
+            trafficScooterNode = it
+            childNodes += it
+        }
+
         sceneReady = true
     }
 
     var lastFrameNanos by remember { mutableLongStateOf(0L) }
     var elapsedSec by remember { mutableFloatStateOf(0f) }
     var lastServedCount by remember { mutableIntStateOf(0) }
+    var lastCarriedCount by remember { mutableIntStateOf(0) }
+    var lastCashPileCount by remember { mutableIntStateOf(0) }
+    var lastCashX by remember { mutableFloatStateOf(engineController.counterX + 1.6f) }
+    var lastCashZ by remember { mutableFloatStateOf(engineController.counterZ + 1.0f) }
+    var lastRupees by remember { mutableStateOf(500.0) }
     var founderServeAnimTimer by remember { mutableFloatStateOf(0f) }
+    var playerSquashImpact by remember { mutableFloatStateOf(0f) }
+    var strideStepAccum by remember { mutableFloatStateOf(0f) }
+    var padCoinCooldown by remember { mutableFloatStateOf(0f) }
+    var cameraTrauma by remember { mutableFloatStateOf(0f) }
+    var flyTimer by remember { mutableFloatStateOf(-1f) }
+    var flySx by remember { mutableFloatStateOf(0f) }
+    var flySz by remember { mutableFloatStateOf(0f) }
+    var flyTx by remember { mutableFloatStateOf(0f) }
+    var flyTz by remember { mutableFloatStateOf(0f) }
+    var beamTimer by remember { mutableFloatStateOf(-1f) }
+    var beamX by remember { mutableFloatStateOf(0f) }
+    var beamZ by remember { mutableFloatStateOf(0f) }
+
+    val dustTimers = remember { FloatArray(14) { -1f } }
+    val dustPos = remember { Array(14) { floatArrayOf(0f, 0f, 0f, 0f, 0f, 0f) } }
+    var dustCursor by remember { mutableIntStateOf(0) }
+
+    val burstTimers = remember { FloatArray(24) { -1f } }
+    val burstState = remember { Array(24) { floatArrayOf(0f, 0f, 0f, 0f, 0f, 0f) } }
+    var burstCursor by remember { mutableIntStateOf(0) }
+
+    val coinTimers = remember { FloatArray(14) { -1f } }
+    val coinState = remember { Array(14) { floatArrayOf(0f, 0f, 0f, 0f, 0f, 0f) } } // sx,sy,sz,tx,ty,tz
+    var coinCursor by remember { mutableIntStateOf(0) }
+
+    val shockTimers = remember { FloatArray(6) { -1f } }
+    val shockPos = remember { Array(6) { floatArrayOf(0f, 0f, 2.2f) } }
+    var shockCursor by remember { mutableIntStateOf(0) }
+
+    val prevPadPaid = remember { mutableMapOf<String, Double>() }
+    val prevPadUnlocked = remember { mutableMapOf<String, Boolean>() }
+    val padPopTimers = remember { mutableMapOf<String, Float>() }
 
     fun applyClip(node: ModelNode?, clipName: String, timeSec: Float) {
         val anim = node?.modelInstance?.animator ?: return
@@ -513,25 +647,138 @@ fun BharatScene3DView(
 
             engineController.tick(dt)
             val s = engineController.state
+            val isSprint = s.speedBoostTimer > 0f
+            padCoinCooldown = (padCoinCooldown - dt).coerceAtLeast(0f)
+            cameraTrauma = (cameraTrauma - dt * 1.9f).coerceAtLeast(0f)
+
+            fun emitShockwave(x: Float, z: Float, maxScale: Float = 2.2f) {
+                val idx = shockCursor
+                shockCursor = (shockCursor + 1) % shockTimers.size
+                shockTimers[idx] = 0f
+                shockPos[idx][0] = x
+                shockPos[idx][1] = z
+                shockPos[idx][2] = maxScale
+            }
+
+            fun emitBurst(x: Float, y: Float, z: Float, count: Int = 12) {
+                val n = count.coerceAtMost(burstTimers.size)
+                for (i in 0 until n) {
+                    val idx = burstCursor
+                    burstCursor = (burstCursor + 1) % burstTimers.size
+                    burstTimers[idx] = 0f
+                    val ang = (i.toFloat() / n) * (2f * PI.toFloat())
+                    val spd = 1.8f + (i % 3) * 0.7f
+                    burstState[idx][0] = x
+                    burstState[idx][1] = y
+                    burstState[idx][2] = z
+                    burstState[idx][3] = cos(ang) * spd
+                    burstState[idx][4] = 3.1f + (i % 4) * 0.55f
+                    burstState[idx][5] = sin(ang) * spd
+                }
+            }
+
+            fun emitCoins(sx: Float, sy: Float, sz: Float, tx: Float, ty: Float, tz: Float, count: Int = 4) {
+                for (i in 0 until count) {
+                    val idx = coinCursor
+                    coinCursor = (coinCursor + 1) % coinTimers.size
+                    coinTimers[idx] = -i * 0.04f
+                    coinState[idx][0] = sx + ((i % 3) - 1) * 0.16f
+                    coinState[idx][1] = sy
+                    coinState[idx][2] = sz + ((i % 2) - 0.5f) * 0.16f
+                    coinState[idx][3] = tx
+                    coinState[idx][4] = ty
+                    coinState[idx][5] = tz
+                }
+            }
+
+            // Event triggers for Brew, Serve, Cash Pickup & Pad Drain / Unlock
+            if (s.carriedItems > lastCarriedCount) {
+                playerSquashImpact = 0.22f
+                emitShockwave(engineController.brewX, engineController.brewZ, 1.75f)
+                emitBurst(engineController.brewX, 1.0f, engineController.brewZ, 8)
+            }
+            lastCarriedCount = s.carriedItems
+
             if (s.customersServed > lastServedCount) {
                 founderServeAnimTimer = 0.55f
+                playerSquashImpact = -0.18f
+                val targetCust = s.customers.firstOrNull { it.served } ?: s.customers.firstOrNull()
+                val cx = targetCust?.x ?: 0f
+                val cz = targetCust?.z ?: 1.2f
+                flyTimer = 0f
+                flySx = s.playerX
+                flySz = s.playerZ
+                flyTx = cx
+                flyTz = cz
+                emitShockwave(cx, cz, 2.0f)
+                emitBurst(cx, 0.9f, cz, 12)
+                cameraTrauma = (cameraTrauma + 0.25f).coerceAtMost(1f)
             }
             lastServedCount = s.customersServed
+
+            if (s.cashStacks.size < lastCashPileCount && s.rupees > lastRupees) {
+                playerSquashImpact = 0.22f
+                emitCoins(lastCashX, 0.4f, lastCashZ, s.playerX, 1.05f, s.playerZ, 6)
+                emitShockwave(lastCashX, lastCashZ, 2.0f)
+                cameraTrauma = (cameraTrauma + 0.22f).coerceAtMost(1f)
+            }
+            s.cashStacks.firstOrNull()?.let { firstCash ->
+                lastCashX = firstCash.x
+                lastCashZ = firstCash.z
+            }
+            lastCashPileCount = s.cashStacks.size
+            lastRupees = s.rupees
+
             if (founderServeAnimTimer > 0f) {
                 founderServeAnimTimer = (founderServeAnimTimer - dt).coerceAtLeast(0f)
             }
+            playerSquashImpact += (0f - playerSquashImpact) * (dt * 14f).coerceIn(0f, 1f)
 
-            // Sync Founder using real embedded skeletal GLB animations
+            // Sync Founder using real embedded skeletal GLB animations + squash/stride lean
             founderNode?.let { f ->
                 val isMoving = s.playerMoving && s.screen == GameScreen.PLAYING
-                f.position = Position(s.playerX, 0f, s.playerZ)
-                f.rotation = Rotation(0f, s.playerYawDeg, 0f)
+                val strideY = if (isMoving) abs(sin(elapsedSec * if (isSprint) 16f else 11.5f)) * (if (isSprint) 0.08f else 0.045f) else 0f
+                f.position = Position(s.playerX, strideY, s.playerZ)
+                val pitch = if (isMoving) (if (isSprint) 9f else 4.5f) else 0f
+                f.rotation = Rotation(pitch, s.playerYawDeg, 0f)
+                val sy = (1f - playerSquashImpact).coerceIn(0.76f, 1.25f)
+                val sxz = 1f / sqrt(sy)
+                f.scale = Scale(sxz, sy, sxz)
+
+                if (isMoving) {
+                    strideStepAccum += dt * (if (isSprint) 7.5f else 4.6f)
+                    if (strideStepAccum >= 1f) {
+                        strideStepAccum = 0f
+                        val di = dustCursor
+                        dustCursor = (dustCursor + 1) % dustTimers.size
+                        dustTimers[di] = 0f
+                        dustPos[di][0] = s.playerX + sin(elapsedSec * 7f) * 0.18f
+                        dustPos[di][1] = 0.08f
+                        dustPos[di][2] = s.playerZ + cos(elapsedSec * 7f) * 0.18f
+                        dustPos[di][3] = (if (isSprint) -0.4f else 0.15f)
+                        dustPos[di][4] = 0.55f
+                        dustPos[di][5] = 0f
+                    }
+                }
+
                 val clip = when {
                     isMoving -> "Walk"
                     founderServeAnimTimer > 0f -> "Serve"
                     else -> "Idle"
                 }
-                applyClip(f, clip, elapsedSec * if (isMoving) 1.15f else 1.0f)
+                applyClip(f, clip, elapsedSec * if (isMoving) (if (isSprint) 1.45f else 1.15f) else 1.0f)
+            }
+
+            // Radial Brew progress halo under Founder at brew station
+            brewHaloNode?.let { halo ->
+                if (s.brewProgress > 0.02f && s.carriedItems < s.carryCapacity) {
+                    halo.position = Position(engineController.brewX, 0.045f, engineController.brewZ)
+                    val sc = 0.45f + s.brewProgress * 0.78f
+                    halo.scale = Scale(sc, 1f, sc)
+                    halo.rotation = Rotation(0f, elapsedSec * 90f, 0f)
+                } else {
+                    halo.position = Position(engineController.brewX, -20f, engineController.brewZ)
+                }
             }
 
             // Sync carried stage item stack above founder hands
@@ -540,10 +787,12 @@ fun BharatScene3DView(
                     val rad = Math.toRadians(s.playerYawDeg.toDouble())
                     c.position = Position(
                         s.playerX + sin(rad).toFloat() * 0.36f,
-                        1.32f + sin(elapsedSec * 7f) * 0.04f,
+                        1.32f + sin(elapsedSec * 7f) * 0.045f,
                         s.playerZ + cos(rad).toFloat() * 0.36f
                     )
                     c.rotation = Rotation(0f, elapsedSec * 55f, 0f)
+                    val carryScale = (0.85f + s.carriedItems * 0.07f).coerceAtMost(1.25f)
+                    c.scale = Scale(carryScale, carryScale, carryScale)
                 } else {
                     c.position = Position(0f, -20f, 0f)
                 }
@@ -558,6 +807,8 @@ fun BharatScene3DView(
                     engineController.brewZ + cos(elapsedSec * 2f + idx) * 0.10f
                 )
                 puff.rotation = Rotation(elapsedSec * 30f, elapsedSec * 45f, 0f)
+                val ps = (1f - phase * 0.55f).coerceIn(0.35f, 1.15f)
+                puff.scale = Scale(ps, ps, ps)
             }
 
             // Stage-specific animations: helicopter rotor, Surat flywheel, Bengaluru LEDs, IPO bell & ticker
@@ -577,18 +828,32 @@ fun BharatScene3DView(
                 cell.position = Position((idx - 4) * 0.74f, 3.72f, if (wave) -3.58f else -20f)
             }
 
-            // Cozy street-level 3/4 vista on Home screen + smooth isometric gameplay follow
+            // Foreground Indian street traffic cruising smoothly across foreground road
+            trafficAutoNode?.let { auto ->
+                val ax = ((elapsedSec * 3.8f) % 24f) - 12f
+                auto.position = Position(ax, abs(sin(elapsedSec * 16f)) * 0.025f, 7.1f)
+            }
+            trafficScooterNode?.let { scoot ->
+                val sx = 12f - ((elapsedSec * 5.2f + 7f) % 24f)
+                scoot.position = Position(sx, abs(sin(elapsedSec * 18f)) * 0.025f, 8.1f)
+            }
+
+            // Cozy street-level 3/4 vista on Home screen + smooth isometric gameplay follow + trauma shake
             if (s.screen == GameScreen.HOME) {
                 cameraNode.position = Position(4.8f, 5.2f, 8.2f)
                 cameraNode.lookAt(Position(-0.2f, 1.2f, -1.2f))
             } else {
-                cameraNode.position = Position(s.playerX * 0.55f + 2.5f, 10.4f, s.playerZ * 0.45f + 10.4f)
+                val shakeAmp = cameraTrauma * cameraTrauma * 0.32f
+                val shX = if (shakeAmp > 0.002f) sin(elapsedSec * 47f) * shakeAmp else 0f
+                val shY = if (shakeAmp > 0.002f) cos(elapsedSec * 53f) * shakeAmp else 0f
+                cameraNode.position = Position(s.playerX * 0.55f + 2.5f + shX, 10.4f + shY, s.playerZ * 0.45f + 10.4f)
                 cameraNode.lookAt(Position(s.playerX * 0.55f, 0.4f, s.playerZ * 0.45f))
             }
 
-            // Sync Customer Pool with embedded glTF skeletal Walk / Idle / Celebrate animations
+            // Sync Customer Pool with embedded glTF skeletal Walk / Idle / Celebrate + Celebrate Hop + Urgent Pad
             var normalIdx = 0
             var vipUsed = false
+            var urgentIdx = 0
             for (agent in s.customers) {
                 val clip = when {
                     agent.served && agent.leaving -> "Celebrate"
@@ -596,16 +861,30 @@ fun BharatScene3DView(
                     else -> "Idle"
                 }
                 val clipTime = elapsedSec + agent.id * 0.37f
+                val ratio = if (agent.maxPatience > 0f) agent.patience / agent.maxPatience else 1f
+                val joyHop = if (agent.served && agent.leaving) abs(sin((elapsedSec + agent.id) * 9.5f)) * 0.22f
+                else if (!agent.isWalking && !agent.served && ratio < 0.38f) abs(sin((elapsedSec + agent.id) * 11f)) * 0.06f
+                else 0f
+
+                if (!agent.isWalking && !agent.served && ratio < 0.38f && urgentIdx < urgentPadPool.size) {
+                    urgentPadPool[urgentIdx].apply {
+                        position = Position(agent.x, 0.03f, agent.z)
+                        val p = 0.85f + sin(elapsedSec * 10f + agent.id) * 0.16f
+                        scale = Scale(p, 1f, p)
+                    }
+                    urgentIdx++
+                }
+
                 if (agent.isVip && !vipUsed) {
                     vipPoolNode.value?.let { node ->
-                        node.position = Position(agent.x, 0f, agent.z)
+                        node.position = Position(agent.x, joyHop, agent.z)
                         node.rotation = Rotation(0f, agent.yawDeg, 0f)
                         applyClip(node, clip, clipTime)
                     }
                     vipUsed = true
                 } else if (normalIdx < customerPool.size) {
                     customerPool[normalIdx].let { node ->
-                        node.position = Position(agent.x, 0f, agent.z)
+                        node.position = Position(agent.x, joyHop, agent.z)
                         node.rotation = Rotation(0f, agent.yawDeg, 0f)
                         applyClip(node, clip, clipTime)
                     }
@@ -614,6 +893,9 @@ fun BharatScene3DView(
             }
             for (i in normalIdx until customerPool.size) {
                 customerPool[i].position = Position(0f, -20f, 0f)
+            }
+            for (i in urgentIdx until urgentPadPool.size) {
+                urgentPadPool[i].position = Position(0f, -20f, 0f)
             }
             if (!vipUsed) {
                 vipPoolNode.value?.position = Position(0f, -20f, 0f)
@@ -632,25 +914,194 @@ fun BharatScene3DView(
                 cashPool[i].position = Position(0f, -20f, 0f)
             }
 
-            // Sync Floor Pads, floating beacons & animate hired staff GLBs (Serve / Idle)
+            // Sync Floor Pads, draining gold coins, unlock golden beam + spring pop-in & animated staff GLBs
             s.pads.forEachIndexed { idx, pad ->
+                val oldPaid = prevPadPaid[pad.id] ?: pad.paid
+                val oldUnlocked = prevPadUnlocked[pad.id] ?: pad.unlocked
+                if (!pad.unlocked && pad.paid > oldPaid && padCoinCooldown <= 0f) {
+                    padCoinCooldown = 0.09f
+                    emitCoins(s.playerX, 1.0f, s.playerZ, pad.x, 0.2f, pad.z, 2)
+                }
+                if (!oldUnlocked && pad.unlocked) {
+                    beamTimer = 0f
+                    beamX = pad.x
+                    beamZ = pad.z
+                    padPopTimers[pad.id] = 0f
+                    emitShockwave(pad.x, pad.z, 2.5f)
+                    emitBurst(pad.x, 0.6f, pad.z, 20)
+                    cameraTrauma = (cameraTrauma + 0.42f).coerceAtMost(1f)
+                }
+                prevPadPaid[pad.id] = pad.paid
+                prevPadUnlocked[pad.id] = pad.unlocked
+
+                val draining = !pad.unlocked && pad.paid > 0.0 && hypot(s.playerX - pad.x, s.playerZ - pad.z) < 2.2f
                 padRingNodes[pad.id]?.position = if (pad.unlocked) Position(pad.x, -20f, pad.z) else Position(pad.x, 0.02f, pad.z)
                 padBeaconNodes[pad.id]?.apply {
-                    position = if (pad.unlocked) Position(pad.x, -20f, pad.z) else Position(pad.x, 0.92f + sin(elapsedSec * 4f + idx) * 0.14f, pad.z)
-                    rotation = Rotation(45f, elapsedSec * 90f, 45f)
+                    position = if (pad.unlocked) Position(pad.x, -20f, pad.z) else Position(pad.x, 0.92f + sin(elapsedSec * (if (draining) 9f else 4f) + idx) * 0.14f, pad.z)
+                    rotation = Rotation(45f, elapsedSec * (if (draining) 260f else 90f), 45f)
                 }
                 val propNode = padPropNodes[pad.id]
                 val showProp = pad.unlocked && pad.category != PadCategory.NEXT_ZONE && pad.category != PadCategory.IPO_BELL
-                propNode?.position = if (showProp) Position(pad.x, 0f, pad.z) else Position(pad.x, -20f, pad.z)
-                if (showProp && pad.category.name.startsWith("STAFF_")) {
-                    val staffClip = if (pad.category == PadCategory.STAFF_CHAI_MASTER || pad.category == PadCategory.STAFF_CASHIER) "Serve" else "Idle"
-                    applyClip(propNode, staffClip, elapsedSec + idx * 0.5f)
+                if (propNode != null) {
+                    if (showProp) {
+                        val pt = padPopTimers[pad.id]
+                        if (pt != null) {
+                            val nextT = pt + dt
+                            if (nextT >= 0.44f) {
+                                padPopTimers.remove(pad.id)
+                                propNode.scale = Scale(1f, 1f, 1f)
+                            } else {
+                                padPopTimers[pad.id] = nextT
+                                val u = nextT / 0.44f
+                                val popS = if (u < 0.72f) (u / 0.72f) * 1.18f else 1.18f - ((u - 0.72f) / 0.28f) * 0.18f
+                                propNode.scale = Scale(popS, popS, popS)
+                            }
+                        }
+                        val staffBob = if (pad.category.name.startsWith("STAFF_")) abs(sin(elapsedSec * 4.2f + idx)) * 0.03f else 0f
+                        propNode.position = Position(pad.x, staffBob, pad.z)
+                        if (pad.category.name.startsWith("STAFF_")) {
+                            val staffClip = if (pad.category == PadCategory.STAFF_CHAI_MASTER || pad.category == PadCategory.STAFF_CASHIER) "Serve" else "Idle"
+                            applyClip(propNode, staffClip, elapsedSec + idx * 0.5f)
+                        }
+                    } else {
+                        propNode.position = Position(pad.x, -20f, pad.z)
+                    }
                 }
+            }
+
+            // Step Pooled VFX Nodes (Zero allocations)
+            flyProductNode?.let { fn ->
+                if (flyTimer >= 0f) {
+                    flyTimer += dt
+                    val u = flyTimer / 0.36f
+                    if (u >= 1f) {
+                        flyTimer = -1f
+                        fn.position = Position(0f, -20f, 0f)
+                    } else {
+                        fn.position = Position(
+                            flySx + (flyTx - flySx) * u,
+                            1.1f + sin(u * PI.toFloat()) * 1.2f,
+                            flySz + (flyTz - flySz) * u
+                        )
+                        fn.rotation = Rotation(elapsedSec * 480f, elapsedSec * 620f, 0f)
+                    }
+                }
+            }
+
+            unlockBeamNode?.let { bm ->
+                if (beamTimer >= 0f) {
+                    beamTimer += dt
+                    val u = beamTimer / 0.72f
+                    if (u >= 1f) {
+                        beamTimer = -1f
+                        bm.position = Position(0f, -20f, 0f)
+                    } else {
+                        val w = 0.65f + u * 1.1f
+                        bm.position = Position(beamX, 2.6f, beamZ)
+                        bm.scale = Scale(w, 1f + (1f - u) * 0.3f, w)
+                    }
+                }
+            }
+
+            for (i in dustTimers.indices) {
+                val t = dustTimers[i]
+                if (t < 0f) continue
+                val nextT = t + dt
+                if (nextT >= 0.38f) {
+                    dustTimers[i] = -1f
+                    dustPool[i].position = Position(0f, -20f, 0f)
+                } else {
+                    dustTimers[i] = nextT
+                    val u = nextT / 0.38f
+                    val st = dustPos[i]
+                    st[1] += st[4] * dt
+                    dustPool[i].position = Position(st[0], st[1], st[2])
+                    val sc = (1f - u * 0.65f).coerceAtLeast(0.1f)
+                    dustPool[i].scale = Scale(sc, sc, sc)
+                    dustPool[i].rotation = Rotation(elapsedSec * 180f, elapsedSec * 240f, 0f)
+                }
+            }
+
+            for (i in burstTimers.indices) {
+                val t = burstTimers[i]
+                if (t < 0f) continue
+                val nextT = t + dt
+                if (nextT >= 0.75f) {
+                    burstTimers[i] = -1f
+                    burstPool[i].position = Position(0f, -20f, 0f)
+                } else {
+                    burstTimers[i] = nextT
+                    val st = burstState[i]
+                    st[4] -= 9.5f * dt
+                    st[0] += st[3] * dt
+                    st[1] += st[4] * dt
+                    st[2] += st[5] * dt
+                    if (st[1] < 0.06f) {
+                        st[1] = 0.06f
+                        st[4] *= -0.35f
+                    }
+                    val u = nextT / 0.75f
+                    val sc = (1f - u * 0.7f).coerceAtLeast(0.1f)
+                    burstPool[i].position = Position(st[0], st[1], st[2])
+                    burstPool[i].scale = Scale(sc, sc, sc)
+                    burstPool[i].rotation = Rotation(elapsedSec * 360f, elapsedSec * 420f, 0f)
+                }
+            }
+
+            for (i in coinTimers.indices) {
+                val t = coinTimers[i]
+                if (t == -1f) continue
+                val nextT = t + dt
+                if (nextT < 0f) {
+                    coinTimers[i] = nextT
+                    continue
+                }
+                val u = nextT / 0.42f
+                if (u >= 1f) {
+                    coinTimers[i] = -1f
+                    coinArcPool[i].position = Position(0f, -20f, 0f)
+                } else {
+                    coinTimers[i] = nextT
+                    val st = coinState[i]
+                    coinArcPool[i].position = Position(
+                        st[0] + (st[3] - st[0]) * u,
+                        st[1] + (st[4] - st[1]) * u + sin(u * PI.toFloat()) * 1.15f,
+                        st[2] + (st[5] - st[2]) * u
+                    )
+                    coinArcPool[i].rotation = Rotation(90f, elapsedSec * 520f, 0f)
+                }
+            }
+
+            for (i in shockTimers.indices) {
+                val t = shockTimers[i]
+                if (t < 0f) continue
+                val nextT = t + dt
+                val u = nextT / 0.46f
+                if (u >= 1f) {
+                    shockTimers[i] = -1f
+                    shockwavePool[i].position = Position(0f, -20f, 0f)
+                } else {
+                    shockTimers[i] = nextT
+                    val sc = 0.25f + (shockPos[i][2] - 0.25f) * (1f - (1f - u) * (1f - u))
+                    shockwavePool[i].position = Position(shockPos[i][0], 0.04f, shockPos[i][1])
+                    shockwavePool[i].scale = Scale(sc, 1f - u * 0.5f, sc)
+                }
+            }
+
+            val fest = s.riskEvent == RiskEventType.FESTIVAL_SURGE
+            motePool.forEachIndexed { idx, mote ->
+                val phase = idx * 0.85f + elapsedSec * (0.75f + (idx % 3) * 0.25f)
+                val bx = ((idx % 5) - 2) * 2.6f
+                val bz = -3.8f + (idx / 5) * 2.2f
+                mote.position = Position(bx + sin(phase) * 0.45f, 1.1f + sin(phase * 1.3f) * 0.35f, bz + cos(phase * 0.9f) * 0.45f)
+                mote.rotation = Rotation(elapsedSec * 90f, elapsedSec * 120f, 0f)
+                val sc = if (fest) 1.5f else 0.85f
+                mote.scale = Scale(sc, sc, sc)
             }
 
             // Sync Risk Event props
             investorVanNode?.position = if (s.riskEvent == RiskEventType.INVESTOR_VAN) Position(-4.6f, 0f, 6.0f) else Position(-4.6f, -20f, 6.0f)
-            festivalArchNode?.position = if (s.riskEvent == RiskEventType.FESTIVAL_SURGE) Position(3.6f, 0f, -3.5f) else Position(3.6f, -20f, -3.5f)
+            festivalArchNode?.position = if (fest) Position(3.6f, 0f, -3.5f) else Position(3.6f, -20f, -3.5f)
         }
         )
 

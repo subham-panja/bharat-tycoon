@@ -25,6 +25,8 @@ import {
   stepPadDrain,
 } from './rules';
 import { ZoneAnimationHooks, buildZoneArchitecture, stepZoneAnimations } from './stageBuilder';
+import { clampDelta, computeProceduralPose, computeSquashScale } from './vfxMath';
+import { VfxPoolSystem } from './vfxSystem';
 
 export interface HudSnapshot {
   phase: GamePhase;
@@ -46,6 +48,7 @@ export interface HudSnapshot {
 interface CustomerActor {
   root: THREE.Group;
   visual: THREE.Group;
+  urgentRing: THREE.Mesh;
   animator: GlbAnimator | null;
   waypoints: THREE.Vector3[];
   slotIndex: number;
@@ -125,12 +128,18 @@ export class BharatTycoonWorld {
   private customers: CustomerActor[] = [];
   private cashStacks: CashStackItem[] = [];
   private activePads: ActivePad[] = [];
-  private staffRoots: Array<{ root: THREE.Group; animator: GlbAnimator | null; basePos: THREE.Vector3; phase: number }> = [];
+  private staffRoots: Array<{ root: THREE.Group; animator: GlbAnimator | null; basePos: THREE.Vector3; phase: number; mode: 'serve' | 'idle' }> = [];
   private playerAnimator: GlbAnimator | null = null;
   private playerServeAnimTimer = 0;
+  private playerSquashImpact = 0;
   private carryPopScale = 1;
   private steamPuffs: Array<{ mesh: THREE.Mesh; phase: number; basePos: THREE.Vector3 }> = [];
   private burstParticles: BurstParticle[] = [];
+  private vfx!: VfxPoolSystem;
+  private brewProgressMesh: THREE.Mesh | null = null;
+  private trafficVehicles: Array<{ root: THREE.Group; dir: number; speed: number; phase: number }> = [];
+  private stepDustTimer = 0;
+  private drainCoinTimer = 0;
   private stationLabels: Array<{ pos: THREE.Vector3; el: HTMLDivElement }> = [];
   private floaters: Array<{ pos: THREE.Vector3; el: HTMLDivElement; life: number }> = [];
   private elapsedSec = 0;
@@ -254,8 +263,10 @@ export class BharatTycoonWorld {
     this.addContactShadow(this.playerRoot, 0.62);
     this.scene.add(this.playerRoot);
 
+    this.vfx = new VfxPoolSystem(this.scene);
     this.loadPlayerModel();
     this.buildAmbientIndianStreet();
+    this.buildStreetTraffic();
     this.loadZone(this.economy.activeZoneId);
 
     this.bindEvents();
@@ -641,6 +652,8 @@ export class BharatTycoonWorld {
     this.staffRoots = [];
     this.steamPuffs = [];
     this.burstParticles = [];
+    this.brewProgressMesh = null;
+    this.vfx?.clearTransient();
 
     this.boilerLevel = 1;
     this.maxQueue = 4;
@@ -671,10 +684,24 @@ export class BharatTycoonWorld {
       !this.isSoftwareGl,
     );
 
-    // Interactive station pads (Brew/Pickup, Serve, Cash)
+    // Interactive station pads (Brew/Pickup, Serve, Cash) + radial brew ring
     this.addStationRing(BREW_POS, '#f59e0b', zone.stationLabel);
     this.addStationRing(SERVE_POS, '#22c55e', 'SERVE');
     this.addStationRing(CASH_TRAY_POS, '#eab308', 'CASH');
+
+    const brewRingMat = new THREE.MeshBasicMaterial({
+      color: '#fde047',
+      transparent: true,
+      opacity: 0.92,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const brewRing = new THREE.Mesh(new THREE.RingGeometry(0.88, 1.24, 32), brewRingMat);
+    brewRing.rotation.x = -Math.PI / 2;
+    brewRing.position.set(BREW_POS.x, 0.075, BREW_POS.z);
+    brewRing.visible = false;
+    this.zoneGroup.add(brewRing);
+    this.brewProgressMesh = brewRing;
 
     // Steam / energy puffs above production node
     const origin = this.zoneHooks.steamOrigin;
@@ -900,7 +927,7 @@ export class BharatTycoonWorld {
     el.className = 'world-station-tag';
     el.textContent = title;
     this.labelsEl.appendChild(el);
-    this.stationLabels.push({ pos: new THREE.Vector3(pos.x, 0.52, pos.z), el });
+    this.stationLabels.push({ pos: new THREE.Vector3(pos.x, 0.12, pos.z + 0.68), el });
   }
 
   private refreshGarageModel(): void {
@@ -971,9 +998,25 @@ export class BharatTycoonWorld {
     labelEl.innerHTML = `<img src="${zone.carryIcon}" alt="" /><span>${isVip ? 'VIP 5x!' : zone.itemLabel}</span>`;
     this.labelsEl.appendChild(labelEl);
 
+    const urgentRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.5, 0.65, 24),
+      new THREE.MeshBasicMaterial({
+        color: '#ef4444',
+        transparent: true,
+        opacity: 0.85,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+    );
+    urgentRing.rotation.x = -Math.PI / 2;
+    urgentRing.position.y = 0.05;
+    urgentRing.visible = false;
+    root.add(urgentRing);
+
     const actor: CustomerActor = {
       root,
       visual,
+      urgentRing,
       animator: null,
       waypoints,
       slotIndex,
@@ -995,6 +1038,7 @@ export class BharatTycoonWorld {
         if (this.destroyed) return;
         visual.add(m);
         actor.animator = createGlbAnimator(m, actor.state === 'walking' ? 'Walk' : 'Idle');
+        this.vfx.registerPopIn(visual);
         this.modelsLoadedCount++;
       })
       .catch(() => {});
@@ -1007,6 +1051,8 @@ export class BharatTycoonWorld {
       halo.rotation.x = Math.PI / 2;
       halo.position.y = 2.15;
       visual.add(halo);
+      this.vfx.spawnShockwave(root.position.x, root.position.z, '#facc15', 3.1);
+      this.vfx.spawnBurst(root.position.x, 0.7, root.position.z, ['#facc15', '#fb923c', '#fef08a'], 10, 3.0, 4.2);
     }
   }
 
@@ -1031,16 +1077,17 @@ export class BharatTycoonWorld {
     const idx = this.cashStacks.length;
     const root = new THREE.Group();
     root.position.set(
-      CASH_TRAY_POS.x + ((idx % 3) - 1) * 0.55,
-      0.02 + Math.floor(idx / 3) * 0.16,
-      CASH_TRAY_POS.z + ((idx % 2) - 0.5) * 0.35,
+      CASH_TRAY_POS.x + ((idx % 3) - 1) * 0.48,
+      0.08 + Math.floor(idx / 3) * 0.18,
+      CASH_TRAY_POS.z + ((idx % 2) - 0.5) * 0.34,
     );
     this.zoneGroup.add(root);
-    loadNormalizedGlb('./assets/models/props/cash_stack_inr.glb', 0.42)
+    loadNormalizedGlb('./assets/models/props/cash_stack_inr.glb', 0.52)
       .then((m) => {
         if (this.destroyed) return;
         m.rotation.y = (Math.random() - 0.5) * 0.4;
         root.add(m);
+        this.vfx.registerPopIn(root);
         this.modelsLoadedCount++;
       })
       .catch(() => {});
@@ -1049,46 +1096,29 @@ export class BharatTycoonWorld {
 
   private spawnCelebrationBurst(origin: THREE.Vector3, primaryHex: string, count = 16): void {
     const palette = [primaryHex, '#facc15', '#4ade80', '#38bdf8', '#fb923c'];
-    for (let i = 0; i < count; i++) {
-      const mat = new THREE.MeshBasicMaterial({ color: palette[i % palette.length] });
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 0.04), mat);
-      mesh.position.set(origin.x, origin.y + 0.65, origin.z);
-      this.zoneGroup.add(mesh);
-      const angle = (i / count) * Math.PI * 2 + Math.random() * 0.4;
-      const spd = 2.2 + Math.random() * 2.8;
-      this.burstParticles.push({
-        mesh,
-        vel: new THREE.Vector3(Math.cos(angle) * spd, 3.6 + Math.random() * 2.6, Math.sin(angle) * spd),
-        life: 0.95,
-        maxLife: 0.95,
-        rotSpeed: 8 + Math.random() * 6,
-        attractToPlayer: false,
-      });
-    }
+    this.vfx.spawnBurst(origin.x, origin.y + 0.65, origin.z, palette, count, 3.2, 4.4);
+    this.vfx.spawnShockwave(origin.x, origin.z, primaryHex, 3.0);
   }
 
   private spawnRupeeArcBurst(origin: THREE.Vector3, count = 6): void {
-    for (let i = 0; i < count; i++) {
-      const mat = new THREE.MeshBasicMaterial({ color: i % 2 === 0 ? '#4ade80' : '#facc15' });
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.12, 0.04), mat);
-      mesh.position.set(origin.x + (Math.random() - 0.5) * 0.5, origin.y + 0.35, origin.z + (Math.random() - 0.5) * 0.5);
-      this.zoneGroup.add(mesh);
-      this.burstParticles.push({
-        mesh,
-        vel: new THREE.Vector3((Math.random() - 0.5) * 2.2, 3.4 + Math.random() * 1.4, (Math.random() - 0.5) * 2.2),
-        life: 0.52,
-        maxLife: 0.52,
-        rotSpeed: 10,
-        attractToPlayer: true,
-      });
-    }
+    this.vfx.spawnArcStream(
+      new THREE.Vector3(origin.x, origin.y + 0.35, origin.z),
+      this.playerRoot.position,
+      '#facc15',
+      count,
+      this.playerRoot,
+      1.65,
+      0.38,
+      true,
+    );
+    this.vfx.spawnShockwave(origin.x, origin.z, '#4ade80', 2.4);
   }
 
   private rebuildCarryVisuals(): void {
     while (this.carryAnchor.children.length > 0) {
       this.carryAnchor.remove(this.carryAnchor.children[0]);
     }
-    this.carryPopScale = 1.35;
+    this.carryPopScale = 1.38;
     const stage = getZoneById(this.economy.activeZoneId).stageNumber;
     const url =
       stage === 1
@@ -1121,6 +1151,7 @@ export class BharatTycoonWorld {
           if (this.destroyed) return;
           m.position.set(-4.7, 0, 2.2);
           this.zoneGroup.add(m);
+          if (!silent) this.vfx.registerPopIn(m);
         });
       } else if (zone.stageNumber === 2) {
         const cooler = new THREE.Mesh(
@@ -1129,6 +1160,7 @@ export class BharatTycoonWorld {
         );
         cooler.position.set(-4.8, 0.9, 2.2);
         this.zoneGroup.add(cooler);
+        if (!silent) this.vfx.registerPopIn(cooler);
       }
       if (!silent) this.audio.playSfx('sfx_pad_unlock_pop', 0.75);
     } else if (def.type === 'chai_master') {
@@ -1138,17 +1170,17 @@ export class BharatTycoonWorld {
         zone.stageNumber >= 3
           ? './assets/models/characters/staff_manager.glb'
           : './assets/models/characters/staff_chai_master.glb';
-      this.spawnStaffGlb(staffUrl, -1.2, -1.6, 0);
+      this.spawnStaffGlb(staffUrl, -1.2, -1.6, 0, !silent);
       if (!silent) this.audio.playSfx('sfx_hire_staff', 0.8);
     } else if (def.type === 'cashier') {
       this.hasCashier = true;
       if (!silent) this.economy.staffHired++;
-      this.spawnStaffGlb('./assets/models/characters/staff_cashier.glb', 3.7, -0.6, -0.4);
+      this.spawnStaffGlb('./assets/models/characters/staff_cashier.glb', 3.7, -0.6, -0.4, !silent);
       if (!silent) this.audio.playSfx('sfx_hire_staff', 0.8);
     } else if (def.type === 'rider') {
       this.hasDeliveryRider = true;
       if (!silent) this.economy.staffHired++;
-      this.spawnStaffGlb('./assets/models/characters/staff_delivery_rider.glb', 5.3, 4.7, -0.6);
+      this.spawnStaffGlb('./assets/models/characters/staff_delivery_rider.glb', 5.3, 4.7, -0.6, !silent);
       if (!silent) this.audio.playSfx('sfx_hire_staff', 0.8);
     } else if (def.type === 'next_zone' && zone.nextZoneId) {
       if (!this.economy.unlockedZones.includes(zone.nextZoneId)) {
@@ -1162,30 +1194,34 @@ export class BharatTycoonWorld {
         return;
       }
     } else if (def.type === 'ipo_bell' && !silent) {
+      this.vfx.spawnUnlockBeam(def.x, def.z, '#facc15');
       this.spawnCelebrationBurst(new THREE.Vector3(def.x, 0.5, def.z), '#facc15', 22);
       this.onOpenIpoModal();
     }
 
     this.economy.passivePerSec = recalculatePassivePerSec(this.economy.purchasedPads);
     if (!silent) {
+      this.vfx.spawnUnlockBeam(def.x, def.z, '#fde047');
       this.spawnCelebrationBurst(new THREE.Vector3(def.x, 0.2, def.z), '#4ade80', 16);
     }
   }
 
-  private spawnStaffGlb(url: string, x: number, z: number, yaw: number): void {
+  private spawnStaffGlb(url: string, x: number, z: number, yaw: number, popIn = false): void {
     const holder = new THREE.Group();
     holder.position.set(x, 0, z);
     holder.rotation.y = yaw;
     this.addContactShadow(holder, 0.55);
     this.zoneGroup.add(holder);
-    const entry = { root: holder, animator: null as GlbAnimator | null, basePos: new THREE.Vector3(x, 0, z), phase: Math.random() * 6 };
+    const mode: 'serve' | 'idle' = url.includes('chai_master') || url.includes('cashier') ? 'serve' : 'idle';
+    const entry = { root: holder, animator: null as GlbAnimator | null, basePos: new THREE.Vector3(x, 0, z), phase: Math.random() * 6, mode };
     this.staffRoots.push(entry);
     loadNormalizedGlb(url, 1.7)
       .then((m) => {
         if (this.destroyed) return;
         holder.add(m);
-        const clip = url.includes('chai_master') || url.includes('cashier') ? 'Serve' : 'Idle';
+        const clip = mode === 'serve' ? 'Serve' : 'Idle';
         entry.animator = createGlbAnimator(m, clip);
+        if (popIn) this.vfx.registerPopIn(holder);
         this.modelsLoadedCount++;
       })
       .catch(() => {});
@@ -1197,7 +1233,8 @@ export class BharatTycoonWorld {
     el.textContent = text;
     el.style.color = color;
     this.labelsEl.appendChild(el);
-    this.floaters.push({ pos: worldPos.clone().add(new THREE.Vector3(0, 2.0, 0)), el, life: 1.15 });
+    const staggerX = (Math.random() - 0.5) * 0.45;
+    this.floaters.push({ pos: worldPos.clone().add(new THREE.Vector3(staggerX, 2.45, 0)), el, life: 1.15 });
   }
 
   private addContactShadow(parent: THREE.Group, radius: number): void {
@@ -1333,7 +1370,11 @@ export class BharatTycoonWorld {
 
     const speed = Math.hypot(this.playerVel.x, this.playerVel.z);
     if (this.playerServeAnimTimer > 0) this.playerServeAnimTimer = Math.max(0, this.playerServeAnimTimer - dt);
+    this.playerSquashImpact = THREE.MathUtils.lerp(this.playerSquashImpact, 0, 1 - Math.exp(-12 * dt));
+
+    let playerMode: 'idle' | 'walk' | 'serve' = 'idle';
     if (speed > 0.18) {
+      playerMode = 'walk';
       const targetYaw = Math.atan2(this.playerVel.x, this.playerVel.z);
       let diff = targetYaw - this.playerVisual.rotation.y;
       while (diff > Math.PI) diff -= Math.PI * 2;
@@ -1341,17 +1382,49 @@ export class BharatTycoonWorld {
       this.playerVisual.rotation.y += diff * (1 - Math.exp(-14 * dt));
       this.playerDist += speed * dt;
       this.playerAnimator?.play('Walk', 0.12);
+
+      this.stepDustTimer -= dt * (this.sprintActive ? 1.85 : 1.0);
+      if (this.stepDustTimer <= 0) {
+        this.stepDustTimer = 0.15;
+        this.vfx.spawnBurst(
+          this.playerRoot.position.x,
+          0.12,
+          this.playerRoot.position.z,
+          this.sprintActive ? ['#38bdf8', '#fde047'] : ['#e6c59c', '#d6b085'],
+          2,
+          0.9,
+          1.1,
+          4.0,
+          0.34,
+        );
+      }
     } else if (this.playerServeAnimTimer > 0) {
+      playerMode = 'serve';
       this.playerAnimator?.play('Serve', 0.1);
     } else {
+      this.stepDustTimer = 0;
       this.playerAnimator?.play('Idle', 0.16);
     }
-    this.playerAnimator?.update(dt * (speed > 0.18 ? 1.18 : 1.0));
+    this.playerAnimator?.update(dt * (speed > 0.18 ? (this.sprintActive ? 1.48 : 1.18) : 1.0));
+    const pPose = computeProceduralPose({
+      mode: playerMode,
+      timeSec: this.elapsedSec,
+      carryCount: this.carriedChai,
+      sprint: this.sprintActive,
+      serveProgress: 1 - this.playerServeAnimTimer / 0.55,
+      impatienceRatio: 1,
+    });
+    this.playerAnimator?.applyProcedural(pPose, 1);
+
+    const sq = computeSquashScale(this.playerSquashImpact);
+    this.playerVisual.scale.set(sq.sx, sq.sy, sq.sz);
+    this.playerVisual.position.y = pPose.rootBounceY;
+    this.playerVisual.rotation.x = THREE.MathUtils.lerp(this.playerVisual.rotation.x, pPose.rootPitchX, 1 - Math.exp(-12 * dt));
 
     // Smooth squash-pop + walking bob on carried tray items
     this.carryPopScale = THREE.MathUtils.lerp(this.carryPopScale, 1, 1 - Math.exp(-12 * dt));
     this.carryAnchor.scale.setScalar(this.carryPopScale);
-    this.carryAnchor.position.y = 0.96 + (speed > 0.18 ? Math.sin(this.elapsedSec * 14) * 0.04 : 0);
+    this.carryAnchor.position.y = 0.96 + (speed > 0.18 ? Math.sin(this.elapsedSec * 14) * 0.045 : 0);
 
     // 2. Customer spawning & queue-compacted walking
     const activeCount = this.customers.filter((c) => c.state !== 'leaving').length;
@@ -1365,7 +1438,9 @@ export class BharatTycoonWorld {
 
     for (let i = this.customers.length - 1; i >= 0; i--) {
       const c = this.customers[i];
+      let cMode: 'idle' | 'walk' | 'celebrate' = 'idle';
       if (c.state === 'walking' || c.state === 'leaving') {
+        c.urgentRing.visible = false;
         const slot = QUEUE_SLOTS[Math.min(c.slotIndex, QUEUE_SLOTS.length - 1)];
         const target = c.waypoints[0] ?? (c.state === 'walking' ? new THREE.Vector3(slot.x, 0, slot.z) : new THREE.Vector3(11.6, 0, 8.6));
         const dx = target.x - c.root.position.x;
@@ -1378,6 +1453,7 @@ export class BharatTycoonWorld {
             c.waypoints = [];
             c.state = 'waiting';
             c.visual.rotation.set(0, Math.PI, 0);
+            c.visual.position.y = 0;
             c.animator?.play('Idle', 0.16);
           } else {
             this.zoneGroup.remove(c.root);
@@ -1396,38 +1472,82 @@ export class BharatTycoonWorld {
           c.visual.rotation.y += yDiff * (1 - Math.exp(-12 * dt));
           if (c.celebrateTimer > 0) {
             c.celebrateTimer = Math.max(0, c.celebrateTimer - dt);
+            cMode = 'celebrate';
             c.animator?.play('Celebrate', 0.14);
           } else {
+            cMode = 'walk';
             c.animator?.play('Walk', 0.14);
           }
         }
       } else {
         c.animator?.play('Idle', 0.18);
         c.patience -= dt;
+        const pRatio = Math.max(0, c.patience / Math.max(1, c.maxPatience));
+        if (c.patience < 11 && c.patience > 0) {
+          c.urgentRing.visible = true;
+          const pulse = 0.92 + Math.sin(this.elapsedSec * 10) * 0.18;
+          c.urgentRing.scale.setScalar(pulse);
+        } else {
+          c.urgentRing.visible = false;
+        }
         if (c.patience <= 0) {
+          c.urgentRing.visible = false;
           const vacated = c.slotIndex;
           c.state = 'leaving';
           c.waypoints = [new THREE.Vector3(3.1, 0, 8.6), new THREE.Vector3(11.6, 0, 8.6)];
           c.labelEl.textContent = 'Too slow!';
           c.labelEl.classList.add('angry');
           this.audio.playSfx('sfx_customer_angry', 0.5);
+          this.vfx.spawnBurst(c.root.position.x, 0.8, c.root.position.z, ['#ef4444', '#fb923c'], 7, 2.2, 3.2);
           this.compactCustomerQueue(vacated);
         }
+        c.animator?.update(dt);
+        const cPose = computeProceduralPose({
+          mode: cMode,
+          timeSec: this.elapsedSec + c.bobPhase,
+          carryCount: 0,
+          sprint: false,
+          serveProgress: 0,
+          impatienceRatio: pRatio,
+        });
+        c.animator?.applyProcedural(cPose, 1);
+        c.visual.position.y = cPose.rootBounceY;
+        continue;
       }
       c.animator?.update(dt);
+      const cPose = computeProceduralPose({
+        mode: cMode,
+        timeSec: this.elapsedSec + c.bobPhase,
+        carryCount: 0,
+        sprint: false,
+        serveProgress: 0,
+        impatienceRatio: 1,
+      });
+      c.animator?.applyProcedural(cPose, 1);
+      c.visual.position.y = cPose.rootBounceY;
     }
 
-    // 3. Brew / craft pickup at production station
+    // 3. Brew / craft pickup at production station with thick radial progress halo
     if (this.playerRoot.position.distanceTo(BREW_POS) < 2.2 && this.carriedChai < this.maxCarry) {
       this.brewTimer += dt * (1 + (this.boilerLevel - 1) * 0.6);
+      const frac = Math.min(1, this.brewTimer / 0.4);
+      if (this.brewProgressMesh) {
+        this.brewProgressMesh.visible = true;
+        this.brewProgressMesh.scale.setScalar(0.55 + frac * 0.52);
+        this.brewProgressMesh.rotation.z = this.elapsedSec * 2.4;
+      }
       if (this.brewTimer >= 0.4) {
         this.brewTimer = 0;
         this.carriedChai++;
+        this.playerSquashImpact = 0.22;
         this.rebuildCarryVisuals();
+        this.vfx.spawnBurst(BREW_POS.x, 0.7, BREW_POS.z, ['#fde047', '#fb923c', '#fff7eb'], 6, 2.2, 3.2);
+        this.vfx.spawnShockwave(BREW_POS.x, BREW_POS.z, '#f59e0b', 1.85);
         this.audio.playSfx('sfx_chai_pour', 0.45);
       }
     } else {
       this.brewTimer = 0;
+      if (this.brewProgressMesh) this.brewProgressMesh.visible = false;
     }
 
     // 4. Serve waiting customer
@@ -1437,12 +1557,13 @@ export class BharatTycoonWorld {
         this.serveTimer = 0;
         if (this.serveFrontCustomer(true)) {
           this.carriedChai--;
+          this.playerSquashImpact = 0.16;
           this.rebuildCarryVisuals();
         }
       }
     }
 
-    // 5. Cash stack pickup with flying rupee bill arc burst
+    // 5. Cash stack pickup with flying rupee coin arc burst
     if (this.cashStacks.length > 0 && this.playerRoot.position.distanceTo(CASH_TRAY_POS) < 2.4) {
       let total = 0;
       let big = false;
@@ -1495,6 +1616,7 @@ export class BharatTycoonWorld {
 
     // 7. Glowing Floor Upgrade Pads continuous ₹ drain (persisted cleanly in padProgress)
     this.padTickCooldown = Math.max(0, this.padTickCooldown - dt);
+    this.drainCoinTimer = Math.max(0, this.drainCoinTimer - dt);
     for (const pad of this.activePads) {
       if (pad.done) continue;
       // Animate floating beacon arrow & pad glow
@@ -1509,6 +1631,21 @@ export class BharatTycoonWorld {
       if (dist < 1.95) {
         const res = stepPadDrain(this.economy.rupees, pad.def.cost, pad.paid, dt);
         if (res.spent > 0) {
+          pad.beaconArrow.rotation.y += dt * 6.5;
+          pad.beaconArrow.position.y = 0.85 + Math.sin(this.elapsedSec * 12) * 0.14;
+          if (this.drainCoinTimer <= 0) {
+            this.drainCoinTimer = 0.085;
+            this.vfx.spawnArcStream(
+              new THREE.Vector3(this.playerRoot.position.x, 1.25, this.playerRoot.position.z),
+              new THREE.Vector3(pad.def.x, 0.22, pad.def.z),
+              '#facc15',
+              1,
+              null,
+              1.05,
+              0.26,
+              true,
+            );
+          }
           this.economy.rupees = res.newRupees;
           pad.paid = res.newPaid;
           this.economy.padProgress[pad.def.id] = res.newPaid;
@@ -1536,13 +1673,24 @@ export class BharatTycoonWorld {
       }
     }
 
-    // 8. Stage environment, GLB staff workers, vehicle rotors, cash stacks, steam & pooled particles
+    // 8. Stage environment, GLB staff workers, vehicle rotors, cash stacks, steam & pooled VFX
     stepZoneAnimations(this.zoneHooks, this.elapsedSec, dt);
+    this.vfx.update(dt, this.elapsedSec, this.activeEvent === 'festival_surge');
+    this.stepStreetTraffic(dt);
     if (this.garageRotor) {
       this.garageRotor.rotation.y += dt * 11.0;
     }
     for (const sr of this.staffRoots) {
       sr.animator?.update(dt * sMult);
+      const sPose = computeProceduralPose({
+        mode: sr.mode,
+        timeSec: this.elapsedSec * sMult + sr.phase,
+        carryCount: 0,
+        sprint: false,
+        serveProgress: ((this.elapsedSec * sMult + sr.phase) % 1.0),
+        impatienceRatio: 1,
+      });
+      sr.animator?.applyProcedural(sPose, 1);
       sr.root.position.y = Math.abs(Math.sin(this.elapsedSec * 4.2 + sr.phase)) * 0.03;
     }
     for (const cs of this.cashStacks) {
@@ -1591,6 +1739,37 @@ export class BharatTycoonWorld {
     }
   }
 
+  private buildStreetTraffic(): void {
+    // Warm-cache cash bundle GLB so first customer serve pops cash immediately
+    loadNormalizedGlb('./assets/models/props/cash_stack_inr.glb', 0.52).catch(() => {});
+    const specs = [
+      { url: './assets/models/vehicles/garage_02_auto_rickshaw.glb', h: 1.75, x: -7.5, z: 9.0, dir: 1, speed: 4.2, phase: 0 },
+      { url: './assets/models/zones/kirana/delivery_scooter.glb', h: 1.35, x: 7.5, z: 10.15, dir: -1, speed: 5.1, phase: 1.7 },
+    ];
+    for (const sp of specs) {
+      const holder = new THREE.Group();
+      holder.position.set(sp.x, 0.02, sp.z);
+      holder.rotation.y = sp.dir > 0 ? Math.PI / 2 : -Math.PI / 2;
+      this.scene.add(holder);
+      this.trafficVehicles.push({ root: holder, dir: sp.dir, speed: sp.speed, phase: sp.phase });
+      loadNormalizedGlb(sp.url, sp.h)
+        .then((m) => {
+          if (this.destroyed) return;
+          holder.add(m);
+        })
+        .catch(() => {});
+    }
+  }
+
+  private stepStreetTraffic(dt: number): void {
+    for (const tv of this.trafficVehicles) {
+      tv.root.position.x += tv.dir * tv.speed * dt;
+      tv.root.position.y = 0.02 + Math.abs(Math.sin(this.elapsedSec * 14 + tv.phase)) * 0.028;
+      if (tv.dir > 0 && tv.root.position.x > 18) tv.root.position.x = -18;
+      else if (tv.dir < 0 && tv.root.position.x < -18) tv.root.position.x = 18;
+    }
+  }
+
   private serveFrontCustomer(byPlayer: boolean): boolean {
     const waiting = this.customers
       .filter((c) => c.state === 'waiting')
@@ -1599,6 +1778,7 @@ export class BharatTycoonWorld {
     const vacatedSlot = waiting.slotIndex;
     waiting.state = 'leaving';
     waiting.celebrateTimer = 0.9;
+    waiting.urgentRing.visible = false;
     waiting.waypoints = [new THREE.Vector3(3.1, 0, 8.6), new THREE.Vector3(11.6, 0, 8.6)];
     waiting.labelEl.innerHTML = '<span>Shukriya!</span>';
     waiting.labelEl.classList.add('happy');
@@ -1608,10 +1788,30 @@ export class BharatTycoonWorld {
     const vipMult = waiting.isVip ? 5 : 1;
     const boilerMult = 1 + (this.boilerLevel - 1) * 0.5;
     const payout = Math.round(z.basePayout * vipMult * boilerMult * getGlobalIncomeMultiplier(this.economy));
+    const throwFrom = byPlayer ? this.playerRoot.position : new THREE.Vector3(-1.2, 0, -1.6);
+    this.vfx.spawnArcStream(
+      new THREE.Vector3(throwFrom.x, 1.35, throwFrom.z),
+      new THREE.Vector3(waiting.root.position.x, 1.35, waiting.root.position.z),
+      '#f59e0b',
+      1,
+      null,
+      1.25,
+      0.3,
+      false,
+    );
+    this.vfx.spawnShockwave(waiting.root.position.x, waiting.root.position.z, waiting.isVip ? '#facc15' : '#4ade80', waiting.isVip ? 2.8 : 1.9);
+    this.vfx.spawnBurst(
+      waiting.root.position.x,
+      0.7,
+      waiting.root.position.z,
+      waiting.isVip ? ['#facc15', '#fb923c', '#fff'] : ['#4ade80', '#fde047'],
+      waiting.isVip ? 12 : 6,
+    );
     this.spawnCashStack(payout, waiting.isVip);
     this.economy.chaisServed++;
     if (byPlayer) {
       this.playerServeAnimTimer = 0.55;
+      this.playerSquashImpact = 0.2;
       this.audio.playSfx('sfx_kulhad_clink', 0.6);
       this.audio.playSfx('sfx_customer_happy', 0.55);
     }
@@ -1624,6 +1824,12 @@ export class BharatTycoonWorld {
     const vw = this.mountEl.clientWidth || window.innerWidth;
     const vh = Math.max(1, this.mountEl.clientHeight || window.innerHeight);
     const portraitScale = vw / vh < 0.85 ? 1.32 : 1.0;
+
+    const targetFov = this.phase === 'playing' && this.sprintActive ? 42 : 38;
+    if (Math.abs(this.camera.fov - targetFov) > 0.05) {
+      this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFov, 1 - Math.exp(-8 * dt));
+      this.camera.updateProjectionMatrix();
+    }
 
     if (this.phase === 'title') {
       const sway = Math.sin(this.elapsedSec * 0.55) * 0.22;
@@ -1661,7 +1867,7 @@ export class BharatTycoonWorld {
       }
       const sx = (_projVec.x * 0.5 + 0.5) * w;
       const sy = (-_projVec.y * 0.5 + 0.5) * h;
-      if (sx < 28 || sx > w - 28 || sy < 56 || sy > h - 84) {
+      if (sx < 28 || sx > w - 28 || sy < 78 || sy > h - 84) {
         el.style.opacity = '0';
         return;
       }
@@ -1720,7 +1926,7 @@ export class BharatTycoonWorld {
     const tick = () => {
       if (this.destroyed) return;
       const now = performance.now();
-      const dt = Math.min((now - this.lastTickMs) / 1000, 0.05);
+      const dt = clampDelta((now - this.lastTickMs) / 1000);
       this.lastTickMs = now;
       this.elapsedSec += dt;
 
@@ -1729,11 +1935,17 @@ export class BharatTycoonWorld {
       } else if (this.phase === 'title') {
         this.playerAnimator?.play('Idle', 0.16);
         this.playerAnimator?.update(dt);
+        this.playerAnimator?.applyProcedural(
+          computeProceduralPose({ mode: 'idle', timeSec: this.elapsedSec, carryCount: 0, sprint: false, serveProgress: 0, impatienceRatio: 1 }),
+          1,
+        );
         for (const c of this.customers) {
           c.animator?.play('Idle', 0.16);
           c.animator?.update(dt);
         }
         stepZoneAnimations(this.zoneHooks, this.elapsedSec, dt);
+        this.vfx.update(dt, this.elapsedSec, this.activeEvent === 'festival_surge');
+        this.stepStreetTraffic(dt);
         if (this.garageRotor) {
           this.garageRotor.rotation.y += dt * 11.0;
         }

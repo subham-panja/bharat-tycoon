@@ -7,12 +7,15 @@ interface CachedGlb {
   clips: THREE.AnimationClip[];
 }
 
+import { ProceduralPose } from './vfxMath';
+
 export interface GlbAnimator {
   mixer: THREE.AnimationMixer;
   actions: Map<string, THREE.AnimationAction>;
   currentName: string | null;
   play: (name: string, fadeSec?: number) => void;
   update: (dt: number) => void;
+  applyProcedural: (pose: ProceduralPose, blend?: number) => void;
 }
 
 const loader = new GLTFLoader();
@@ -101,6 +104,46 @@ export function createGlbAnimator(group: THREE.Group, initialClip = 'Idle'): Glb
     actions.set(clip.name, action);
   }
 
+  const bones: Record<string, THREE.Bone> = {};
+  group.traverse((obj) => {
+    if ((obj as THREE.Bone).isBone) {
+      bones[obj.name] = obj as THREE.Bone;
+    }
+  });
+
+  let lastPose: ProceduralPose | null = null;
+  let lastBlend = 0;
+
+  const revertPose = () => {
+    if (!lastPose || lastBlend <= 0) return;
+    const b = lastBlend;
+    const p = lastPose;
+    if (bones.Spine) {
+      bones.Spine.rotation.x -= p.spineX * b;
+      bones.Spine.rotation.y -= p.spineY * b;
+      bones.Spine.rotation.z -= p.spineZ * b;
+    }
+    if (bones.Head) {
+      bones.Head.rotation.x -= p.headX * b;
+      bones.Head.rotation.y -= p.headY * b;
+    }
+    if (bones.Arm_L) {
+      bones.Arm_L.rotation.x -= p.armLX * b;
+      bones.Arm_L.rotation.z -= p.armLZ * b;
+    }
+    if (bones.Forearm_L) {
+      bones.Forearm_L.rotation.x -= p.forearmLX * b;
+    }
+    if (bones.Arm_R) {
+      bones.Arm_R.rotation.x -= p.armRX * b;
+      bones.Arm_R.rotation.z -= p.armRZ * b;
+    }
+    if (bones.Forearm_R) {
+      bones.Forearm_R.rotation.x -= p.forearmRX * b;
+    }
+    lastPose = null;
+  };
+
   const controller: GlbAnimator = {
     mixer,
     actions,
@@ -118,7 +161,36 @@ export function createGlbAnimator(group: THREE.Group, initialClip = 'Idle'): Glb
       controller.currentName = nextName;
     },
     update(dt: number) {
+      revertPose();
       mixer.update(dt);
+    },
+    applyProcedural(pose: ProceduralPose, blend = 1) {
+      if (blend <= 0) return;
+      if (bones.Spine) {
+        bones.Spine.rotation.x += pose.spineX * blend;
+        bones.Spine.rotation.y += pose.spineY * blend;
+        bones.Spine.rotation.z += pose.spineZ * blend;
+      }
+      if (bones.Head) {
+        bones.Head.rotation.x += pose.headX * blend;
+        bones.Head.rotation.y += pose.headY * blend;
+      }
+      if (bones.Arm_L) {
+        bones.Arm_L.rotation.x += pose.armLX * blend;
+        bones.Arm_L.rotation.z += pose.armLZ * blend;
+      }
+      if (bones.Forearm_L) {
+        bones.Forearm_L.rotation.x += pose.forearmLX * blend;
+      }
+      if (bones.Arm_R) {
+        bones.Arm_R.rotation.x += pose.armRX * blend;
+        bones.Arm_R.rotation.z += pose.armRZ * blend;
+      }
+      if (bones.Forearm_R) {
+        bones.Forearm_R.rotation.x += pose.forearmRX * blend;
+      }
+      lastPose = pose;
+      lastBlend = blend;
     },
   };
 

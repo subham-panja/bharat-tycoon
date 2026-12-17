@@ -45,13 +45,92 @@
       return wrap;
     }
 
+    function computeProceduralPose({ mode, timeSec, carryCount, sprint, serveProgress, impatienceRatio }) {
+      const pose = {
+        spineX: 0, spineY: 0, spineZ: 0,
+        headX: 0, headY: 0,
+        armLX: 0, armLZ: 0, forearmLX: 0,
+        armRX: 0, armRZ: 0, forearmRX: 0,
+        rootBounceY: 0, rootPitchX: 0,
+      };
+      if (mode === 'walk') {
+        const stride = sprint ? 16 : 11.5;
+        const swing = Math.sin(timeSec * stride);
+        const bob = Math.abs(Math.sin(timeSec * stride));
+        pose.rootBounceY = bob * (sprint ? 0.08 : 0.045);
+        pose.rootPitchX = sprint ? 0.14 : 0.07;
+        pose.spineY = swing * 0.12;
+        pose.spineX = sprint ? 0.1 : 0.04;
+        if (carryCount > 0) {
+          pose.armLX = -0.68; pose.forearmLX = -0.78;
+          pose.armRX = -0.68; pose.forearmRX = -0.78;
+        } else {
+          pose.armLX = swing * (sprint ? 0.42 : 0.24);
+          pose.armRX = -swing * (sprint ? 0.42 : 0.24);
+          pose.forearmLX = -0.22; pose.forearmRX = -0.22;
+        }
+      } else if (mode === 'serve') {
+        const arc = Math.sin(Math.min(1, Math.max(0, serveProgress)) * Math.PI);
+        pose.spineX = arc * 0.28;
+        pose.spineY = -arc * 0.22;
+        pose.armRX = -1.15 * arc - 0.35;
+        pose.armRZ = 0.2 * arc;
+        pose.forearmRX = -0.55 * (1 - arc * 0.5);
+        pose.armLX = -0.28; pose.forearmLX = -0.5;
+        pose.rootBounceY = arc * 0.05;
+      } else if (mode === 'celebrate') {
+        const wave = Math.sin(timeSec * 14);
+        pose.rootBounceY = Math.abs(Math.sin(timeSec * 9.5)) * 0.18;
+        pose.spineZ = wave * 0.14;
+        pose.armLX = -1.65 + wave * 0.35; pose.armLZ = -0.45;
+        pose.armRX = -1.65 - wave * 0.35; pose.armRZ = 0.45;
+        pose.headX = -0.15;
+      } else {
+        const breath = Math.sin(timeSec * 2.6);
+        pose.spineX = breath * 0.035;
+        pose.headY = Math.sin(timeSec * 1.15) * 0.12;
+        pose.headX = Math.sin(timeSec * 1.9) * 0.04;
+        if (carryCount > 0) {
+          pose.armLX = -0.72 + breath * 0.03; pose.forearmLX = -0.84;
+          pose.armRX = -0.72 + breath * 0.03; pose.forearmRX = -0.84;
+        } else {
+          pose.armLX = 0.08 + breath * 0.04; pose.armLZ = -0.06;
+          pose.armRX = 0.08 - breath * 0.04; pose.armRZ = 0.06;
+        }
+        if (impatienceRatio < 0.38) {
+          const fidget = Math.sin(timeSec * 11);
+          pose.rootBounceY = Math.abs(fidget) * 0.05;
+          pose.spineZ = fidget * 0.11;
+          pose.headY = Math.sin(timeSec * 5.2) * 0.24;
+        }
+      }
+      return pose;
+    }
+
     function createAnimator(group, initialClip = 'Idle') {
       const clips = group.userData.clips || [];
       if (!clips.length) return null;
       const mixer = new THREE.AnimationMixer(group);
       const actions = new Map();
       for (const c of clips) actions.set(c.name, mixer.clipAction(c));
+      const bones = {};
+      group.traverse((obj) => { if (obj.isBone) bones[obj.name] = obj; });
       let cur = null;
+      let lastPose = null;
+      let lastBlend = 0;
+
+      const revertPose = () => {
+        if (!lastPose || lastBlend <= 0) return;
+        const b = lastBlend; const p = lastPose;
+        if (bones.Spine) { bones.Spine.rotation.x -= p.spineX * b; bones.Spine.rotation.y -= p.spineY * b; bones.Spine.rotation.z -= p.spineZ * b; }
+        if (bones.Head) { bones.Head.rotation.x -= p.headX * b; bones.Head.rotation.y -= p.headY * b; }
+        if (bones.Arm_L) { bones.Arm_L.rotation.x -= p.armLX * b; bones.Arm_L.rotation.z -= p.armLZ * b; }
+        if (bones.Forearm_L) { bones.Forearm_L.rotation.x -= p.forearmLX * b; }
+        if (bones.Arm_R) { bones.Arm_R.rotation.x -= p.armRX * b; bones.Arm_R.rotation.z -= p.armRZ * b; }
+        if (bones.Forearm_R) { bones.Forearm_R.rotation.x -= p.forearmRX * b; }
+        lastPose = null;
+      };
+
       const ctrl = {
         play(name, fade = 0.14) {
           const next = actions.get(name) || actions.values().next().value;
@@ -63,7 +142,18 @@
           if (prev && prev !== next) prev.crossFadeTo(next, fade, false);
           cur = nextName;
         },
-        update(dt) { mixer.update(dt); }
+        update(dt) { revertPose(); mixer.update(dt); },
+        applyProcedural(p, blend = 1) {
+          if (blend <= 0) return;
+          if (bones.Spine) { bones.Spine.rotation.x += p.spineX * blend; bones.Spine.rotation.y += p.spineY * blend; bones.Spine.rotation.z += p.spineZ * blend; }
+          if (bones.Head) { bones.Head.rotation.x += p.headX * blend; bones.Head.rotation.y += p.headY * blend; }
+          if (bones.Arm_L) { bones.Arm_L.rotation.x += p.armLX * blend; bones.Arm_L.rotation.z += p.armLZ * blend; }
+          if (bones.Forearm_L) { bones.Forearm_L.rotation.x += p.forearmLX * blend; }
+          if (bones.Arm_R) { bones.Arm_R.rotation.x += p.armRX * blend; bones.Arm_R.rotation.z += p.armRZ * blend; }
+          if (bones.Forearm_R) { bones.Forearm_R.rotation.x += p.forearmRX * blend; }
+          lastPose = p;
+          lastBlend = blend;
+        }
       };
       ctrl.play(initialClip, 0);
       return ctrl;
@@ -274,6 +364,20 @@
       scene.add(g);
     }
 
+    // Foreground street traffic (Auto-Rickshaw & Delivery Scooter)
+    const streetTraffic = [];
+    for (const ts of [
+      { url: '/assets/models/vehicles/garage_02_auto_rickshaw.glb', h: 1.72, x: -11, z: 9.6, dir: 1, speed: 4.5, yaw: Math.PI / 2 },
+      { url: '/assets/models/zones/kirana/delivery_scooter.glb', h: 1.34, x: 12, z: 11.4, dir: -1, speed: 5.8, yaw: -Math.PI / 2 },
+    ]) {
+      const root = new THREE.Group();
+      root.position.set(ts.x, 0, ts.z);
+      root.add(makeContactShadow(0.68));
+      scene.add(root);
+      streetTraffic.push({ root, speed: ts.speed, dir: ts.dir, phase: Math.random() * 6 });
+      loadGlb(ts.url, ts.h).then((m) => { m.rotation.y = ts.yaw; root.add(m); }).catch(() => {});
+    }
+
     const zoneGroup = new THREE.Group();
     scene.add(zoneGroup);
     const dynamicGroup = new THREE.Group();
@@ -289,6 +393,12 @@
 
     let playerAnimator = null;
     let playerServeTimer = 0;
+    let playerSquashImpact = 0;
+    let carryPopScale = 1;
+    let strideStepAccum = 0;
+    let padCoinCooldown = 0;
+    let trauma = 0;
+
     loadGlb('/assets/models/characters/founder.glb', 1.68).then((m) => {
       playerVisual.add(m);
       playerAnimator = createAnimator(m, 'Idle');
@@ -318,50 +428,171 @@
       heliRotor: null,
     };
 
-    const particleGroup = new THREE.Group();
-    scene.add(particleGroup);
-    const coinArcs = [];
-    const confettiParticles = [];
+    // Pooled Zero-GC VFX Engine
+    const vfxGroup = new THREE.Group();
+    scene.add(vfxGroup);
 
-    function spawnCoinArc(sx, sz) {
-      for (let i = 0; i < 4; i++) {
-        const m = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.14, 0.14, 0.05, 8),
-          new THREE.MeshStandardMaterial({ color: '#facc15', emissive: '#ca8a04', emissiveIntensity: 0.4, metalness: 0.7, roughness: 0.2 })
-        );
-        m.rotation.x = Math.PI / 2;
-        m.position.set(sx + (Math.random() - 0.5) * 0.4, 0.8, sz);
-        particleGroup.add(m);
-        coinArcs.push({
-          mesh: m,
-          t: 0,
-          dur: 0.55 + i * 0.08,
-          vx: 0.8 + Math.random() * 1.1,
-          vz: (Math.random() - 0.5) * 0.8,
-        });
+    const shockwaves = [];
+    let shockCursor = 0;
+    const ringGeo = new THREE.RingGeometry(0.68, 1.0, 24);
+    for (let i = 0; i < 14; i++) {
+      const mat = new THREE.MeshBasicMaterial({ color: '#facc15', transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false });
+      const mesh = new THREE.Mesh(ringGeo, mat);
+      mesh.rotation.x = -Math.PI / 2;
+      mesh.visible = false;
+      vfxGroup.add(mesh);
+      shockwaves.push({ active: false, mesh, mat, age: 0, dur: 0.48, maxR: 2.1 });
+    }
+
+    const bursts = [];
+    let burstCursor = 0;
+    const puffGeo = new THREE.DodecahedronGeometry(0.11, 0);
+    for (let i = 0; i < 80; i++) {
+      const mat = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.9 });
+      const mesh = new THREE.Mesh(puffGeo, mat);
+      mesh.visible = false;
+      vfxGroup.add(mesh);
+      bursts.push({ active: false, mesh, mat, vx: 0, vy: 0, vz: 0, age: 0, maxAge: 0.6, rot: 6, grav: 9.5, baseScale: 1 });
+    }
+
+    const arcs = [];
+    let arcCursor = 0;
+    const coinGeo = new THREE.CylinderGeometry(0.13, 0.13, 0.05, 10);
+    for (let i = 0; i < 28; i++) {
+      const mat = new THREE.MeshStandardMaterial({ color: '#facc15', emissive: '#ca8a04', emissiveIntensity: 0.55, metalness: 0.65, roughness: 0.22 });
+      const mesh = new THREE.Mesh(coinGeo, mat);
+      mesh.visible = false;
+      vfxGroup.add(mesh);
+      arcs.push({ active: false, mesh, mat, sx: 0, sy: 0, sz: 0, tx: 0, ty: 0, tz: 0, peak: 1.15, age: 0, dur: 0.42, spin: 14, followPlayer: false });
+    }
+
+    const beams = [];
+    let beamCursor = 0;
+    const beamGeo = new THREE.CylinderGeometry(0.65, 0.85, 5.0, 14, 1, true);
+    for (let i = 0; i < 6; i++) {
+      const mat = new THREE.MeshBasicMaterial({ color: '#fde047', transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false });
+      const mesh = new THREE.Mesh(beamGeo, mat);
+      mesh.visible = false;
+      vfxGroup.add(mesh);
+      beams.push({ active: false, mesh, mat, age: 0, dur: 0.72 });
+    }
+
+    const motes = [];
+    const moteGeo = new THREE.OctahedronGeometry(0.036, 0);
+    for (let i = 0; i < 24; i++) {
+      const mat = new THREE.MeshBasicMaterial({ color: i % 2 === 0 ? '#fde68a' : '#fef3c7', transparent: true, opacity: 0.35 });
+      const mesh = new THREE.Mesh(moteGeo, mat);
+      const bx = (Math.random() - 0.5) * 16;
+      const by = 0.5 + Math.random() * 3.0;
+      const bz = -4.2 + Math.random() * 10.5;
+      mesh.position.set(bx, by, bz);
+      vfxGroup.add(mesh);
+      motes.push({ mesh, mat, bx, by, bz, phase: Math.random() * Math.PI * 2, speed: 0.65 + Math.random() * 0.6 });
+    }
+
+    const popIns = [];
+    function registerPopIn(obj, targetScale = 1, dur = 0.44) {
+      obj.scale.setScalar(targetScale * 0.05);
+      popIns.push({ obj, targetScale, age: 0, dur });
+    }
+
+    function spawnShockwave(x, z, hex, maxR = 2.0, dur = 0.48) {
+      const s = shockwaves[shockCursor];
+      shockCursor = (shockCursor + 1) % shockwaves.length;
+      s.active = true; s.age = 0; s.dur = dur; s.maxR = maxR;
+      s.mat.color.set(hex); s.mat.opacity = 0.85;
+      s.mesh.position.set(x, 0.05, z);
+      s.mesh.scale.setScalar(0.26);
+      s.mesh.visible = true;
+    }
+
+    function spawnUnlockBeam(x, z, hex = '#fde047') {
+      const bm = beams[beamCursor];
+      beamCursor = (beamCursor + 1) % beams.length;
+      bm.active = true; bm.age = 0; bm.dur = 0.75;
+      bm.mat.color.set(hex); bm.mat.opacity = 0.68;
+      bm.mesh.position.set(x, 2.5, z);
+      bm.mesh.scale.set(0.65, 1, 0.65);
+      bm.mesh.visible = true;
+    }
+
+    function spawnDustPuff(x, z, sprint) {
+      const count = sprint ? 2 : 1;
+      for (let i = 0; i < count; i++) {
+        const b = bursts[burstCursor];
+        burstCursor = (burstCursor + 1) % bursts.length;
+        b.active = true; b.age = 0; b.maxAge = sprint ? 0.36 : 0.42;
+        b.grav = sprint ? -0.8 : -0.4; b.rot = sprint ? 9 : 3; b.baseScale = sprint ? 0.85 : 1.05;
+        b.mat.color.set(sprint ? (i % 2 === 0 ? '#38bdf8' : '#facc15') : '#f5e2c4');
+        b.mat.opacity = sprint ? 0.88 : 0.55;
+        b.mesh.position.set(x + (Math.random() - 0.5) * 0.24, 0.08, z + (Math.random() - 0.5) * 0.24);
+        b.vx = (Math.random() - 0.5) * 0.85; b.vy = 0.55 + Math.random() * 0.55; b.vz = (Math.random() - 0.5) * 0.85;
+        b.mesh.scale.setScalar(b.baseScale);
+        b.mesh.visible = true;
       }
     }
 
-    function spawnConfetti(cx, cz) {
-      const colors = ['#ff6b00', '#22c55e', '#facc15', '#38bdf8', '#ec4899'];
-      for (let i = 0; i < 16; i++) {
-        const m = new THREE.Mesh(
-          new THREE.BoxGeometry(0.14, 0.14, 0.04),
-          new THREE.MeshBasicMaterial({ color: colors[i % colors.length] })
-        );
-        m.position.set(cx, 1.2, cz);
-        particleGroup.add(m);
-        const angle = Math.random() * Math.PI * 2;
-        const speed = 1.6 + Math.random() * 2.4;
-        confettiParticles.push({
-          mesh: m,
-          vx: Math.cos(angle) * speed,
-          vy: 3.2 + Math.random() * 2.5,
-          vz: Math.sin(angle) * speed,
-          t: 0,
-        });
+    function spawnBrewSplash(x, y, z) {
+      const pal = ['#fb923c', '#facc15', '#fff7eb', '#4ade80'];
+      for (let i = 0; i < 6; i++) {
+        const b = bursts[burstCursor];
+        burstCursor = (burstCursor + 1) % bursts.length;
+        b.active = true; b.age = 0; b.maxAge = 0.46; b.grav = 7.5; b.rot = 10; b.baseScale = 0.85;
+        b.mat.color.set(pal[i % pal.length]); b.mat.opacity = 0.95;
+        b.mesh.position.set(x + (Math.random() - 0.5) * 0.3, y, z + (Math.random() - 0.5) * 0.3);
+        const ang = (i / 6) * Math.PI * 2 + Math.random() * 0.35;
+        b.vx = Math.cos(ang) * 1.5; b.vy = 2.2 + Math.random() * 1.1; b.vz = Math.sin(ang) * 1.5;
+        b.mesh.scale.setScalar(0.85);
+        b.mesh.visible = true;
       }
     }
+
+    function spawnConfetti(cx, cz, hex = '#ff6b00', count = 16) {
+      const colors = [hex, '#22c55e', '#facc15', '#38bdf8', '#ec4899'];
+      for (let i = 0; i < count; i++) {
+        const b = bursts[burstCursor];
+        burstCursor = (burstCursor + 1) % bursts.length;
+        b.active = true; b.age = 0; b.maxAge = 0.72 + Math.random() * 0.25;
+        b.grav = 9.5; b.rot = 9; b.baseScale = 1.1;
+        b.mat.color.set(colors[i % colors.length]); b.mat.opacity = 1;
+        b.mesh.position.set(cx, 0.7, cz);
+        const ang = (i / count) * Math.PI * 2 + Math.random() * 0.35;
+        const spd = 1.8 + Math.random() * 2.5;
+        b.vx = Math.cos(ang) * spd; b.vy = 3.2 + Math.random() * 2.3; b.vz = Math.sin(ang) * spd;
+        b.mesh.scale.setScalar(1.1);
+        b.mesh.visible = true;
+      }
+    }
+
+    function spawnServeArc(sx, sy, sz, tx, ty, tz, hex = '#d97706') {
+      const a = arcs[arcCursor];
+      arcCursor = (arcCursor + 1) % arcs.length;
+      a.active = true; a.age = 0; a.dur = 0.35;
+      a.sx = sx; a.sy = sy; a.sz = sz; a.tx = tx; a.ty = ty; a.tz = tz;
+      a.peak = 1.25; a.followPlayer = false;
+      a.mat.color.set(hex); a.mat.emissive.set('#f59e0b');
+      a.mesh.scale.set(1.3, 2.0, 1.3);
+      a.mesh.position.set(sx, sy, sz);
+      a.mesh.visible = true;
+    }
+
+    function spawnCoinStream(sx, sy, sz, tx, ty, tz, count = 4, followPlayer = false) {
+      for (let i = 0; i < count; i++) {
+        const a = arcs[arcCursor];
+        arcCursor = (arcCursor + 1) % arcs.length;
+        a.active = true; a.age = -i * 0.035; a.dur = 0.42 + Math.random() * 0.08;
+        a.sx = sx + (Math.random() - 0.5) * 0.28; a.sy = sy; a.sz = sz + (Math.random() - 0.5) * 0.28;
+        a.tx = tx; a.ty = ty; a.tz = tz;
+        a.peak = 1.1 + Math.random() * 0.3; a.followPlayer = followPlayer;
+        a.mat.color.set(i % 3 === 0 ? '#4ade80' : '#facc15'); a.mat.emissive.set('#ca8a04');
+        a.mesh.scale.setScalar(1.0);
+        a.mesh.rotation.x = Math.PI / 2;
+        a.mesh.visible = a.age >= 0;
+      }
+    }
+
+    let brewProgressMat = null;
+    let brewProgressRing = null;
 
     let diwaliNode = null;
     let investorVanNode = null;
@@ -423,6 +654,13 @@
         mat.position.set(rx, 0.025, rz);
         zoneGroup.add(mat);
       }
+
+      brewProgressMat = new THREE.MeshBasicMaterial({ color: '#facc15', transparent: true, opacity: 0.92, side: THREE.DoubleSide });
+      brewProgressRing = new THREE.Mesh(new THREE.RingGeometry(0.84, 1.16, 28), brewProgressMat);
+      brewProgressRing.rotation.x = -Math.PI / 2;
+      brewProgressRing.position.set(-2.1, 0.055, -1.1);
+      brewProgressRing.visible = false;
+      zoneGroup.add(brewProgressRing);
 
       if (zoneId === 0) {
         addWallBox(3.6, 0.96, 1.15, 0, 0.48, -2.9, '#7c3f1c');
@@ -634,6 +872,7 @@
       loadGlb(vehicleModels[idx], vehicleHeights[idx]).then((m) => {
         m.rotation.y = 0.55;
         garageAnchor.add(m);
+        registerPopIn(m, 1, 0.45);
         if (idx === 4) {
           const rotor = new THREE.Mesh(
             new THREE.BoxGeometry(2.8, 0.05, 0.16),
@@ -658,6 +897,9 @@
       playerZ: 76,
       playerYaw: 0,
       playerMoving: false,
+      sprint: false,
+      brewProgress: 0,
+      rupees: 500,
       carriedItems: 0,
       customersServed: 0,
       riskEvent: 'none',
@@ -674,15 +916,46 @@
     };
 
     let prevServed = 0;
+    let prevRupees = 500;
+    const prevPadPaid = new Map();
+
     window.syncTycoonState = (next) => {
       if (!next) return;
-      if (next.zoneId !== currentZoneId) rebuildZone(next.zoneId || 0);
+      if (next.zoneId !== currentZoneId) {
+        rebuildZone(next.zoneId || 0);
+        prevPadPaid.clear();
+      }
       if (next.vehicleId !== currentVehicleId) refreshVehicle(next.vehicleId || 0);
       if ((next.customersServed || 0) > prevServed) {
-        playerServeTimer = 0.5;
-        spawnCoinArc(0, -0.8);
+        playerServeTimer = 0.52;
+        playerSquashImpact = -0.18;
+        trauma = Math.min(1, trauma + 0.22);
+        const targetCust = (next.customers || []).find((cu) => cu.served) || { x: 0, z: 36 };
+        spawnServeArc(
+          (next.playerX || 0) / WORLD_DIV, 1.1, (next.playerZ || 0) / WORLD_DIV,
+          targetCust.x / WORLD_DIV, 1.1, targetCust.z / WORLD_DIV,
+          next.zoneId === 2 ? '#ec4899' : '#d97706'
+        );
+        spawnShockwave(targetCust.x / WORLD_DIV, targetCust.z / WORLD_DIV, '#4ade80', 1.9, 0.45);
+        spawnConfetti(targetCust.x / WORLD_DIV, targetCust.z / WORLD_DIV, '#4ade80', 12);
+      }
+      if ((next.rupees || 0) > prevRupees + 5 && (next.cashPiles || []).length < cashMap.size) {
+        playerSquashImpact = 0.2;
+        spawnShockwave((next.playerX || 0) / WORLD_DIV, (next.playerZ || 0) / WORLD_DIV, '#4ade80', 1.85, 0.42);
+      }
+      for (const pad of (next.pads || [])) {
+        const oldPaid = prevPadPaid.get(pad.id) ?? pad.paid ?? 0;
+        if (!pad.unlocked && (pad.paid || 0) > oldPaid && padCoinCooldown <= 0) {
+          padCoinCooldown = 0.1;
+          spawnCoinStream(
+            (next.playerX || 0) / WORLD_DIV, 1.05, (next.playerZ || 0) / WORLD_DIV,
+            pad.x / WORLD_DIV, 0.25, pad.z / WORLD_DIV, 2, false
+          );
+        }
+        prevPadPaid.set(pad.id, pad.paid || 0);
       }
       prevServed = next.customersServed || 0;
+      prevRupees = next.rupees || 0;
       latestState = next;
     };
 
@@ -701,6 +974,7 @@
       elapsed += dt;
 
       if (playerServeTimer > 0) playerServeTimer = Math.max(0, playerServeTimer - dt);
+      padCoinCooldown = Math.max(0, padCoinCooldown - dt);
 
       const px = (latestState.playerX || 0) / WORLD_DIV;
       const pz = (latestState.playerZ || 76) / WORLD_DIV;
@@ -711,23 +985,73 @@
       while (diff < -Math.PI) diff += Math.PI * 2;
       playerVisual.rotation.y += diff * Math.min(1, dt * 14);
 
+      if (latestState.playerMoving) {
+        strideStepAccum += dt * (latestState.sprint ? 7.5 : 4.8);
+        if (strideStepAccum >= 1) {
+          strideStepAccum = 0;
+          spawnDustPuff(playerRoot.position.x, playerRoot.position.z, !!latestState.sprint);
+        }
+      }
+
+      const pMode = latestState.playerMoving ? 'walk' : (playerServeTimer > 0 ? 'serve' : 'idle');
       if (playerAnimator) {
         const clip = latestState.playerMoving ? 'Walk' : (playerServeTimer > 0 ? 'Serve' : 'Idle');
         playerAnimator.play(clip, 0.14);
-        playerAnimator.update(dt * (latestState.playerMoving ? 1.15 : 1.0));
+        playerAnimator.update(dt * (latestState.playerMoving ? (latestState.sprint ? 1.4 : 1.15) : 1.0));
+        const pPose = computeProceduralPose({
+          mode: pMode,
+          timeSec: elapsed,
+          carryCount: latestState.carriedItems || 0,
+          sprint: !!latestState.sprint,
+          serveProgress: playerServeTimer / 0.52,
+          impatienceRatio: 1,
+        });
+        playerAnimator.applyProcedural(pPose, 1);
+        playerVisual.position.y = pPose.rootBounceY;
+        playerVisual.rotation.x += (pPose.rootPitchX - playerVisual.rotation.x) * Math.min(1, dt * 14);
+      }
+
+      playerSquashImpact += (0 - playerSquashImpact) * Math.min(1, dt * 14);
+      const sy = Math.max(0.75, 1 - playerSquashImpact);
+      const sxz = 1 / Math.sqrt(sy);
+      playerVisual.scale.set(sxz, sy, sxz);
+
+      carryPopScale += (1 - carryPopScale) * Math.min(1, dt * 12);
+      carryAnchor.scale.setScalar(carryPopScale);
+      carryAnchor.position.y = 0.92 + (latestState.playerMoving ? Math.sin(elapsed * 14) * 0.035 : 0);
+
+      if (brewProgressRing && brewProgressMat) {
+        const bp = latestState.brewProgress || 0;
+        if (bp > 0.02 && (latestState.carriedItems || 0) < 6) {
+          brewProgressRing.visible = true;
+          brewProgressRing.scale.setScalar(0.55 + bp * 0.6);
+          brewProgressMat.color.set(bp > 0.72 ? '#4ade80' : '#facc15');
+        } else {
+          brewProgressRing.visible = false;
+        }
       }
 
       if (latestState.carriedItems !== lastCarried) {
+        if ((latestState.carriedItems || 0) > Math.max(0, lastCarried)) {
+          playerSquashImpact = 0.18;
+          spawnBrewSplash(-2.1, 1.0, -1.1);
+          spawnShockwave(-2.1, -1.1, '#f59e0b', 1.65, 0.36);
+        }
         lastCarried = latestState.carriedItems || 0;
+        carryPopScale = 1.35;
         while (carryAnchor.children.length > 0) carryAnchor.remove(carryAnchor.children[0]);
         const count = Math.min(6, lastCarried);
+        const carryUrl =
+          currentZoneId === 0
+            ? '/assets/models/zones/tapri/clay_kulhad_stack.glb'
+            : currentZoneId === 2
+              ? '/assets/models/zones/surat/silk_rolls.glb'
+              : '/assets/models/props/cash_stack_inr.glb';
         for (let i = 0; i < count; i++) {
-          const cup = new THREE.Mesh(
-            new THREE.CylinderGeometry(0.11, 0.075, 0.17, 8),
-            new THREE.MeshStandardMaterial({ color: '#c25932', roughness: 0.72 })
-          );
-          cup.position.y = i * 0.14;
-          carryAnchor.add(cup);
+          const holder = new THREE.Group();
+          holder.position.y = i * 0.18;
+          carryAnchor.add(holder);
+          loadGlb(carryUrl, 0.25).then((m) => holder.add(m)).catch(() => {});
         }
       }
 
@@ -736,7 +1060,10 @@
         if (!entry || entry.unlocked !== pad.unlocked || entry.zoneId !== latestState.zoneId) {
           if (entry) {
             if (!entry.unlocked && pad.unlocked) {
-              spawnConfetti(pad.x / WORLD_DIV, pad.z / WORLD_DIV);
+              spawnUnlockBeam(pad.x / WORLD_DIV, pad.z / WORLD_DIV, '#4ade80');
+              spawnShockwave(pad.x / WORLD_DIV, pad.z / WORLD_DIV, '#4ade80', 2.4, 0.55);
+              spawnConfetti(pad.x / WORLD_DIV, pad.z / WORLD_DIV, '#4ade80', 20);
+              trauma = Math.min(1, trauma + 0.35);
             }
             dynamicGroup.remove(entry.root);
           }
@@ -744,7 +1071,7 @@
           root.position.set(pad.x / WORLD_DIV, 0, pad.z / WORLD_DIV);
           const visual = new THREE.Group();
           root.add(visual);
-          entry = { root, visual, unlocked: pad.unlocked, zoneId: latestState.zoneId, animator: null, beacon: null };
+          entry = { root, visual, unlocked: pad.unlocked, zoneId: latestState.zoneId, animator: null, beacon: null, phase: Math.random() * 6, isServer: pad.kind === 'staffChaiMaster' || pad.kind === 'staffCashier' };
           padMap.set(pad.id, entry);
           dynamicGroup.add(root);
 
@@ -753,13 +1080,13 @@
             const col = isGate ? '#facc15' : '#22c55e';
             const padBase = new THREE.Mesh(
               new THREE.BoxGeometry(1.48, 0.05, 1.48),
-              new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.5, transparent: true, opacity: 0.88 })
+              new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.55, transparent: true, opacity: 0.88 })
             );
             padBase.position.y = 0.03;
             visual.add(padBase);
             const beacon = new THREE.Mesh(
               new THREE.OctahedronGeometry(0.22),
-              new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.65 })
+              new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.72 })
             );
             beacon.position.y = 0.9;
             visual.add(beacon);
@@ -771,19 +1098,35 @@
               root.add(makeContactShadow(0.5));
               loadGlb(staffPath, 1.55).then((m) => {
                 visual.add(m);
-                entry.animator = createAnimator(m, pad.kind === 'staffChaiMaster' || pad.kind === 'staffCashier' ? 'Serve' : 'Idle');
+                entry.animator = createAnimator(m, entry.isServer ? 'Serve' : 'Idle');
+                registerPopIn(visual, 1, 0.46);
               }).catch(() => {});
             } else {
               const propPath = pad.modelAsset || '/assets/models/zones/tapri/plastic_stool.glb';
-              loadGlb(propPath, 0.95).then((m) => visual.add(m)).catch(() => {});
+              loadGlb(propPath, 0.95).then((m) => {
+                visual.add(m);
+                registerPopIn(visual, 1, 0.44);
+              }).catch(() => {});
             }
           }
         }
         if (entry.beacon) {
-          entry.beacon.rotation.y += dt * 2.4;
-          entry.beacon.position.y = 0.88 + Math.sin(elapsed * 4.2) * 0.14;
+          const draining = (pad.paid || 0) > 0 && Math.hypot(playerRoot.position.x - entry.root.position.x, playerRoot.position.z - entry.root.position.z) < 2.2;
+          entry.beacon.rotation.y += dt * (draining ? 7.0 : 2.4);
+          entry.beacon.position.y = 0.88 + Math.sin(elapsed * (draining ? 9 : 4.2)) * 0.14;
         }
-        entry.animator?.update(dt);
+        if (entry.animator) {
+          entry.animator.update(dt);
+          const sPose = computeProceduralPose({
+            mode: entry.isServer ? 'serve' : 'idle',
+            timeSec: elapsed + entry.phase,
+            carryCount: 0,
+            sprint: false,
+            serveProgress: (Math.sin((elapsed + entry.phase) * 3.4) + 1) * 0.5,
+            impatienceRatio: 1,
+          });
+          entry.animator.applyProcedural(sPose, 0.72);
+        }
       }
 
       const seenCust = new Set();
@@ -793,16 +1136,22 @@
         if (!actor) {
           const root = new THREE.Group();
           const visual = new THREE.Group();
+          const urgentMat = new THREE.MeshBasicMaterial({ color: '#ef4444', transparent: true, opacity: 0.75, side: THREE.DoubleSide });
+          const urgentRing = new THREE.Mesh(new THREE.RingGeometry(0.54, 0.7, 22), urgentMat);
+          urgentRing.rotation.x = -Math.PI / 2;
+          urgentRing.position.y = 0.04;
+          urgentRing.visible = false;
           root.position.set(c.x / WORLD_DIV, 0, c.z / WORLD_DIV);
-          root.add(visual, makeContactShadow(0.5));
+          root.add(visual, urgentRing, makeContactShadow(0.5));
           dynamicGroup.add(root);
-          actor = { root, visual, animator: null };
+          actor = { root, visual, urgentRing, urgentMat, animator: null, phase: Math.random() * 6 };
           customerMap.set(c.id, actor);
           const glb = c.isVip ? '/assets/models/characters/vip_politician.glb' : '/assets/models/characters/customer_base.glb';
           loadGlb(glb, c.isVip ? 1.82 : 1.62).then((m) => {
             visual.add(m);
             actor.animator = createAnimator(m, c.walking ? 'Walk' : 'Idle');
           }).catch(() => {});
+          if (c.isVip) spawnShockwave(c.x / WORLD_DIV, c.z / WORLD_DIV, '#facc15', 2.3, 0.52);
         }
         actor.root.position.lerp(new THREE.Vector3(c.x / WORLD_DIV, 0, c.z / WORLD_DIV), Math.min(1, dt * 12));
         const cYaw = ((c.yaw || 0) * Math.PI) / 180;
@@ -811,10 +1160,30 @@
         while (cd < -Math.PI) cd += Math.PI * 2;
         actor.visual.rotation.y += cd * Math.min(1, dt * 10);
 
+        const ratio = c.patienceRatio ?? 1;
+        if (!c.walking && !c.served && ratio < 0.38) {
+          actor.urgentRing.visible = true;
+          actor.urgentRing.scale.setScalar(0.88 + Math.sin(elapsed * 10 + actor.phase) * 0.16);
+          actor.urgentMat.opacity = 0.52 + Math.sin(elapsed * 12) * 0.3;
+        } else {
+          actor.urgentRing.visible = false;
+        }
+
+        const cMode = c.served ? 'celebrate' : (c.walking ? 'walk' : 'idle');
         if (actor.animator) {
           const clip = c.served ? 'Celebrate' : (c.walking ? 'Walk' : 'Idle');
           actor.animator.play(clip, 0.14);
           actor.animator.update(dt);
+          const cPose = computeProceduralPose({
+            mode: cMode,
+            timeSec: elapsed + actor.phase,
+            carryCount: 0,
+            sprint: false,
+            serveProgress: 0,
+            impatienceRatio: ratio,
+          });
+          actor.animator.applyProcedural(cPose, 1);
+          actor.visual.position.y = cPose.rootBounceY;
         }
       }
       for (const [id, actor] of customerMap.entries()) {
@@ -838,6 +1207,7 @@
       }
       for (const [id, root] of cashMap.entries()) {
         if (!seenCash.has(id)) {
+          spawnCoinStream(root.position.x, 0.4, root.position.z, playerRoot.position.x, 1.05, playerRoot.position.z, 5, true);
           dynamicGroup.remove(root);
           cashMap.delete(id);
         }
@@ -846,7 +1216,6 @@
       if (diwaliNode) diwaliNode.visible = latestState.riskEvent === 'festivalSurge';
       if (investorVanNode) investorVanNode.visible = latestState.riskEvent === 'investorVan';
 
-      // Procedural stage & prop animations
       for (const p of steamPuffs) {
         const t = (elapsed * 0.65 + p.phase) % 1;
         p.mesh.position.set(p.base.x + Math.sin(elapsed * 2 + p.phase * 6) * 0.12, p.base.y + t * 1.15, p.base.z);
@@ -857,12 +1226,8 @@
       for (let i = 0; i < stageAnimations.serverLeds.length; i++) {
         stageAnimations.serverLeds[i].visible = Math.floor(elapsed * 4 + i * 0.7) % 2 === 0;
       }
-      if (stageAnimations.bellPivot) {
-        stageAnimations.bellPivot.rotation.z = Math.sin(elapsed * 2.8) * 0.16;
-      }
-      if (stageAnimations.heliRotor) {
-        stageAnimations.heliRotor.rotation.y += dt * 18.0;
-      }
+      if (stageAnimations.bellPivot) stageAnimations.bellPivot.rotation.z = Math.sin(elapsed * 2.8) * 0.16;
+      if (stageAnimations.heliRotor) stageAnimations.heliRotor.rotation.y += dt * 18.0;
       if (stageAnimations.ticker) {
         const t = stageAnimations.ticker;
         t.offset = (t.offset + dt * 75) % 900;
@@ -875,32 +1240,90 @@
         t.ctx.fillText(line + line + line, 12 - t.offset, 32);
         t.tex.needsUpdate = true;
       }
-      for (let i = coinArcs.length - 1; i >= 0; i--) {
-        const c = coinArcs[i];
-        c.t += dt;
-        const u = Math.min(1, c.t / c.dur);
-        c.mesh.position.x += c.vx * dt;
-        c.mesh.position.z += c.vz * dt;
-        c.mesh.position.y = 0.8 + Math.sin(u * Math.PI) * 1.3;
-        c.mesh.rotation.z += dt * 10;
-        if (u >= 1) {
-          particleGroup.remove(c.mesh);
-          coinArcs.splice(i, 1);
+      for (const tv of streetTraffic) {
+        tv.root.position.x += tv.dir * tv.speed * dt;
+        tv.root.position.y = Math.abs(Math.sin(elapsed * 18 + tv.phase)) * 0.025;
+        if (tv.dir > 0 && tv.root.position.x > 15) tv.root.position.x = -15;
+        if (tv.dir < 0 && tv.root.position.x < -15) tv.root.position.x = 15;
+      }
+
+      for (const s of shockwaves) {
+        if (!s.active) continue;
+        s.age += dt;
+        const u = s.age / s.dur;
+        if (u >= 1) { s.active = false; s.mesh.visible = false; }
+        else {
+          s.mesh.scale.setScalar(0.26 + (s.maxR - 0.26) * (1 - (1 - u) * (1 - u)));
+          s.mat.opacity = (1 - u) * 0.82;
         }
       }
-      for (let i = confettiParticles.length - 1; i >= 0; i--) {
-        const p = confettiParticles[i];
-        p.t += dt;
-        p.vy -= 9.5 * dt;
-        p.mesh.position.x += p.vx * dt;
-        p.mesh.position.y += p.vy * dt;
-        p.mesh.position.z += p.vz * dt;
-        p.mesh.rotation.x += dt * 6;
-        p.mesh.rotation.y += dt * 8;
-        if (p.t > 1.2 || p.mesh.position.y < 0) {
-          particleGroup.remove(p.mesh);
-          confettiParticles.splice(i, 1);
+      for (const b of bursts) {
+        if (!b.active) continue;
+        b.age += dt;
+        const u = b.age / b.maxAge;
+        if (u >= 1) { b.active = false; b.mesh.visible = false; }
+        else {
+          b.vy -= b.grav * dt;
+          b.mesh.position.x += b.vx * dt; b.mesh.position.y += b.vy * dt; b.mesh.position.z += b.vz * dt;
+          if (b.grav > 0 && b.mesh.position.y < 0.06) { b.mesh.position.y = 0.06; b.vy *= -0.35; }
+          b.mesh.rotation.x += b.rot * dt; b.mesh.rotation.y += b.rot * dt;
+          b.mesh.scale.setScalar(Math.max(0.05, b.baseScale * (1 - u * 0.7)));
+          b.mat.opacity = 1 - u;
         }
+      }
+      for (const a of arcs) {
+        if (!a.active) continue;
+        a.age += dt;
+        if (a.age < 0) continue;
+        a.mesh.visible = true;
+        const u = a.age / a.dur;
+        if (u >= 1) { a.active = false; a.mesh.visible = false; }
+        else {
+          const tx = a.followPlayer ? playerRoot.position.x : a.tx;
+          const tz = a.followPlayer ? playerRoot.position.z : a.tz;
+          a.mesh.position.set(
+            a.sx + (tx - a.sx) * u,
+            a.sy + (a.ty - a.sy) * u + Math.sin(u * Math.PI) * a.peak,
+            a.sz + (tz - a.sz) * u
+          );
+          a.mesh.rotation.y += a.spin * dt;
+          a.mesh.rotation.z += a.spin * 0.5 * dt;
+        }
+      }
+      for (const bm of beams) {
+        if (!bm.active) continue;
+        bm.age += dt;
+        const u = bm.age / bm.dur;
+        if (u >= 1) { bm.active = false; bm.mesh.visible = false; }
+        else {
+          const w = 0.65 + u * 1.1;
+          bm.mesh.scale.set(w, 1 + u * 0.3, w);
+          bm.mat.opacity = (1 - u) * 0.68;
+        }
+      }
+      for (let i = popIns.length - 1; i >= 0; i--) {
+        const p = popIns[i];
+        p.age += dt;
+        const u = Math.min(1, p.age / p.dur);
+        const s = u < 0.72 ? (u / 0.72) * 1.18 : 1.18 - ((u - 0.72) / 0.28) * 0.18;
+        p.obj.scale.setScalar(p.targetScale * (u >= 1 ? 1 : s));
+        if (p.age >= p.dur) popIns.splice(i, 1);
+      }
+      const fest = latestState.riskEvent === 'festivalSurge';
+      for (let i = 0; i < motes.length; i++) {
+        const m = motes[i];
+        const t = elapsed * m.speed + m.phase;
+        m.mesh.position.set(m.bx + Math.sin(t) * 0.6, m.by + Math.sin(t * 1.3) * 0.3, m.bz + Math.cos(t * 0.85) * 0.5);
+        m.mesh.rotation.y += dt * 1.8;
+        m.mat.color.set(fest ? (i % 3 === 0 ? '#facc15' : i % 3 === 1 ? '#fb923c' : '#f472b6') : (i % 2 === 0 ? '#fde68a' : '#fef3c7'));
+        m.mat.opacity = fest ? 0.8 : 0.34 + Math.sin(t * 2) * 0.14;
+        m.mesh.scale.setScalar(fest ? 1.4 : 1.0);
+      }
+
+      const targetFov = latestState.phase === 'playing' && latestState.sprint ? 43 : 40;
+      if (Math.abs(camera.fov - targetFov) > 0.05) {
+        camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 7);
+        camera.updateProjectionMatrix();
       }
 
       if (latestState.phase === 'home') {
@@ -910,6 +1333,12 @@
       } else {
         const desired = new THREE.Vector3(px * 0.45 + 6.4, 10.0, pz * 0.45 + 10.6);
         camera.position.lerp(desired, Math.min(1, dt * 5));
+        if (trauma > 0.005) {
+          const sh = trauma * trauma * 0.42;
+          camera.position.x += (Math.random() - 0.5) * sh;
+          camera.position.y += (Math.random() - 0.5) * sh;
+          trauma = Math.max(0, trauma - dt * 2.0);
+        }
         camera.lookAt(px * 0.45, 0.6, pz * 0.45);
       }
 

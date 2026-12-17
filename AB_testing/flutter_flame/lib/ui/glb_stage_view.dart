@@ -112,6 +112,9 @@ class _GlbStageViewState extends State<GlbStageView> {
       'playerZ': s.playerY,
       'playerYaw': s.playerYawDeg,
       'playerMoving': s.playerMoving,
+      'sprint': s.speedBoostTimer > 0,
+      'brewProgress': s.brewProgress,
+      'rupees': s.rupees,
       'carriedItems': s.carriedItems,
       'customersServed': s.customersServed,
       'riskEvent': s.riskEvent.name,
@@ -121,6 +124,8 @@ class _GlbStageViewState extends State<GlbStageView> {
                 'kind': p.kind.name,
                 'x': p.x,
                 'z': p.y,
+                'paid': p.paid,
+                'cost': p.cost,
                 'unlocked': p.unlocked,
                 'modelAsset': p.modelAsset,
               })
@@ -134,6 +139,7 @@ class _GlbStageViewState extends State<GlbStageView> {
                 'isVip': cu.isVip,
                 'walking': cu.isWalking,
                 'served': cu.served,
+                'patienceRatio': cu.maxPatience > 0 ? (cu.patience / cu.maxPatience).clamp(0.0, 1.0) : 1.0,
               })
           .toList(),
       'cashPiles': s.cashPiles
