@@ -2,6 +2,7 @@ import {
   LOGIN_REWARDS,
   VEHICLES,
   ZONES,
+  calculatePendingIpoEquity,
   evaluateDealSlider,
   formatINR,
 } from '../game/rules';
@@ -31,6 +32,7 @@ export class GameHudController {
   private gemsVal!: HTMLElement;
   private equityVal!: HTMLElement;
   private carryVal!: HTMLElement;
+  private carryImg!: HTMLImageElement;
   private stageVal!: HTMLElement;
   private eventBanner!: HTMLElement;
   private muteBtn!: HTMLButtonElement;
@@ -82,6 +84,9 @@ export class GameHudController {
     this.gemsVal.textContent = gemsText;
     this.equityVal.textContent = `${Math.round(snap.economy.founderEquityPct)}%`;
     this.carryVal.textContent = `${snap.carryCount}/${snap.maxCarry}`;
+    if (this.carryImg.getAttribute('src') !== snap.carryIcon) {
+      this.carryImg.src = snap.carryIcon;
+    }
     this.stageVal.textContent = `Stage ${snap.stageNumber}: ${snap.zoneName}`;
 
     if (snap.economy.boost2xRemaining > 0) {
@@ -227,8 +232,8 @@ export class GameHudController {
                   <small>Equity</small>
                 </div>
               </div>
-              <div class="stat-chip carry" title="Carrying Chai Cups">
-                <img src="./assets/ui/icons/icon_chai_kulhad.png" alt="" />
+              <div class="stat-chip carry" title="Carrying Tray">
+                <img id="val-carry-icon" src="./assets/ui/icons/icon_chai_kulhad.png" alt="" />
                 <div class="stat-stack">
                   <span id="val-carry" class="tabular">0/6</span>
                   <small>Tray</small>
@@ -316,6 +321,7 @@ export class GameHudController {
     this.gemsVal = this.root.querySelector('#val-gems')!;
     this.equityVal = this.root.querySelector('#val-equity')!;
     this.carryVal = this.root.querySelector('#val-carry')!;
+    this.carryImg = this.root.querySelector('#val-carry-icon')!;
     this.stageVal = this.root.querySelector('#val-stage')!;
     this.eventBanner = this.root.querySelector('#event-banner')!;
     this.muteBtn = this.root.querySelector('#btn-mute')!;
@@ -599,8 +605,8 @@ export class GameHudController {
         this.closeModal();
       });
     } else if (this.modal === 'ipo') {
-      const pending = Math.max(0, Math.floor(Math.sqrt(eco.lifetimeRupees / 25000) * 5));
-      const eligible = eco.lifetimeRupees >= 50000;
+      const pending = calculatePendingIpoEquity(eco.lifetimeRupees);
+      const eligible = pending > 0;
       this.modalEl.innerHTML = `
         <div class="modal-card ipo-modal">
           <div class="modal-header">

@@ -101,6 +101,33 @@ body {
   font-size: 12px;
 }
 
+.world-pad-label .pad-bar {
+  width: 100%;
+  min-width: 58px;
+  height: 4px;
+  margin-top: 2px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.45);
+  overflow: hidden;
+}
+
+.world-pad-label .pad-fill {
+  display: block;
+  height: 100%;
+  background: #4ade80;
+  transition: width 0.08s linear;
+}
+
+.world-pad-label.gate {
+  background: rgba(120, 53, 15, 0.92);
+  border-color: #facc15;
+  box-shadow: 0 3px 12px rgba(234, 179, 8, 0.42);
+}
+
+.world-pad-label.gate .pad-fill {
+  background: #facc15;
+}
+
 .world-order-bubble {
   position: absolute;
   top: 0;

@@ -272,19 +272,27 @@ class _GameplayHud extends StatelessWidget {
                           borderColor: _emerald,
                           subColor: const Color(0xFF15803D),
                         ),
-                        const SizedBox(width: 6),
+                        const SizedBox(width: 5),
                         _CreamStatPill(
                           icon: 'assets/ui/icons/icon_gem.png',
                           value: '${s.gems}',
                           sub: 'Gems',
                           borderColor: const Color(0xFF38BDF8),
                         ),
-                        const SizedBox(width: 6),
+                        const SizedBox(width: 5),
                         _CreamStatPill(
                           icon: 'assets/ui/icons/icon_chai_kulhad.png',
                           value: '${s.carriedItems}/${s.carryCapacity}',
-                          sub: 'Tray',
+                          sub: zone.productName.split(' ').first,
                           borderColor: const Color(0xFFD97706),
+                        ),
+                        const SizedBox(width: 5),
+                        _CreamStatPill(
+                          icon: 'assets/ui/icons/icon_ipo_bell.png',
+                          value: '${s.founderEquity}%',
+                          sub: 'Equity',
+                          borderColor: _marigold,
+                          subColor: const Color(0xFFB45309),
                         ),
                       ],
                     ),
@@ -759,7 +767,7 @@ class _ModalOverlay extends StatelessWidget {
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       Text(
-                        'Lock the needle in SWEET SPOT for ${formatINR(s.dealStake * 2.5)}!',
+                        'Lock the needle in SWEET SPOT for ${formatINR(s.dealStake * 3.0)}!',
                         textAlign: TextAlign.center,
                         style: const TextStyle(color: Color(0xFFCBD5E1), fontSize: 13),
                       ),
@@ -833,13 +841,17 @@ class _ModalOverlay extends StatelessWidget {
                       const Text('LISTING DAY BONUS • BOMBAY STOCK EXCHANGE', style: TextStyle(color: Color(0xFFCBD5E1), fontSize: 11, fontWeight: FontWeight.w800)),
                       const SizedBox(height: 8),
                       Text('Lifetime Revenue: ${formatINR(s.lifetimeRevenue)}', style: const TextStyle(color: _cream, fontWeight: FontWeight.bold, fontSize: 14)),
+                      if (s.pendingEquity <= 0) ...[
+                        const SizedBox(height: 4),
+                        const Text('Reach ₹50K lifetime revenue to go public!', style: TextStyle(color: Color(0xFFFCA5A5), fontWeight: FontWeight.w700, fontSize: 12)),
+                      ],
                       const SizedBox(height: 18),
                       SizedBox(
                         width: double.infinity,
                         height: 52,
                         child: ElevatedButton(
                           style: ElevatedButton.styleFrom(backgroundColor: _marigold, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
-                          onPressed: game.launchIpo,
+                          onPressed: s.pendingEquity > 0 ? game.launchIpo : null,
                           child: const Text('🔔 RING IPO BELL', style: TextStyle(color: Color(0xFF3A1A05), fontWeight: FontWeight.w900, fontSize: 16)),
                         ),
                       ),
@@ -884,9 +896,21 @@ class _DayCard extends StatelessWidget {
           children: [
             Text(day.toUpperCase(), style: const TextStyle(color: Color(0xFFFFD95A), fontSize: 10, fontWeight: FontWeight.w900)),
             const SizedBox(height: 4),
-            Image.asset(isDay7 ? 'assets/ui/icons/icon_vip_crown.png' : 'assets/ui/icons/icon_rupee_coin.png', width: 24, height: 24),
+            Image.asset(
+              isDay7
+                  ? 'assets/ui/icons/icon_vip_crown.png'
+                  : (idx == 1 || idx == 4 ? 'assets/ui/icons/icon_gem.png' : 'assets/ui/icons/icon_rupee_coin.png'),
+              width: 24,
+              height: 24,
+            ),
             const SizedBox(height: 4),
-            Text(isDay7 ? 'Rare Manager' : formatINR(amt), textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800)),
+            Text(
+              isDay7
+                  ? 'Rare Manager'
+                  : (idx == 1 ? '15 Gems' : (idx == 4 ? '50 Gems' : formatINR(amt))),
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800),
+            ),
             Text(claimed ? '✓ Claimed' : (current ? 'Ready' : ''), style: const TextStyle(color: Color(0xFFCBD5E1), fontSize: 9)),
           ],
         ),

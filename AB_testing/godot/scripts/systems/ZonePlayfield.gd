@@ -1,8 +1,9 @@
 extends Node3D
 class_name ZonePlayfield
 ## Full interactive arcade-idle tycoon playfield for any business zone:
-## - Loads real .glb zone structures, props, staff, customers, cash stacks, and status garage vehicles
-## - Manages Brew/Supply pickup -> Customer Queue & Serving -> Physical Cash Stack pickup -> Floor Pad unlocks
+## - Loads real .glb zone structures, cutaway stage architecture, staff, customers, cash stacks, and status garage vehicles
+## - Enforces physical StaticBody3D obstacle collisions across walls, counters, machinery, buildings, and vehicles
+## - Manages canonical PAD_CATALOG costs/saves, Brew/Supply -> Queue Compaction -> Cash Tray -> Stage Animations
 
 @export var zone_id: String = "zone_01_chai_tapri"
 @export var zone_title: String = "Stage 1: Roadside Chai Tapri"
@@ -18,6 +19,18 @@ var _pads: Array[Dictionary] = []
 var _garage_node: Node3D
 var _diwali_node: Node3D
 var _investor_van_node: Node3D
+
+# Stage animation handles
+var _anim_time: float = 0.0
+var _spin_nodes: Array[Node3D] = []
+var _rotor_nodes: Array[Node3D] = []
+var _led_mats: Array[StandardMaterial3D] = []
+var _bell_pivot: Node3D
+var _ticker_lbl: Label3D
+var _ticker_scroll_idx: float = 0.0
+var _steam_puffs: Array[Dictionary] = []
+var _pad_beacons: Array[Node3D] = []
+var _burst_fx: Array[Dictionary] = []
 
 var _spawn_timer: float = 1.2
 var _brew_timer: float = 0.0
@@ -35,6 +48,7 @@ var _max_queue: int = 4
 const BREW_POS := Vector3(-2.6, 0.0, -1.6)
 const SERVE_POS := Vector3(1.4, 0.0, -1.2)
 const CASH_TRAY_POS := Vector3(3.4, 0.0, 0.6)
+const TICKER_TEXT := "   SENSEX +4.8%  ▲  CHAI CORP ₹4,250  ▲  SURAT SILK +8.2%  ▲  BHARAT TECH +12.4%  ▲  IPO READY   "
 const QUEUE_SLOTS := [
 	Vector3(1.4, 0.0, 1.4),
 	Vector3(1.4, 0.0, 3.0),
@@ -45,20 +59,30 @@ const QUEUE_SLOTS := [
 ]
 
 func _ready() -> void:
+	GameManager.active_zone_id = zone_id
 	_build_ground_plaza()
 	_build_zone_glb_props()
+	_build_stage_architecture()
 	_build_interactive_stations()
 	_build_upgrade_pads()
 	_build_garage()
+	_build_steam_puffs()
 	_spawn_customer(false, true)
 	_spawn_customer(false, true)
-	EventBus.vehicle_unlocked.connect(func(_t, _n): _refresh_garage())
+	EventBus.vehicle_unlocked.connect(_on_vehicle_unlocked)
 	EventBus.risk_event_started.connect(_on_risk_event_started)
 	EventBus.risk_event_ended.connect(_on_risk_event_ended)
 	AudioManager.play_bgm_for_zone(zone_id)
 	AudioManager.start_street_ambience()
 
+func _on_vehicle_unlocked(_tier: int, _name: String) -> void:
+	_refresh_garage()
+
 func _process(delta: float) -> void:
+	_anim_time += delta
+	_animate_stage_effects(delta)
+	_animate_bursts(delta)
+
 	if _player == null:
 		_player = get_tree().get_first_node_in_group("player") as PlayerController
 		return
@@ -69,6 +93,18 @@ func _process(delta: float) -> void:
 	_update_staff_automation(delta)
 	_update_cash_pickup()
 	_update_upgrade_pads(delta)
+
+func _add_static_collider(pos: Vector3, size: Vector3) -> void:
+	var body := StaticBody3D.new()
+	body.collision_layer = 1
+	body.collision_mask = 0
+	body.position = pos
+	var shape := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = size
+	shape.shape = box
+	body.add_child(shape)
+	add_child(body)
 
 func _build_ground_plaza() -> void:
 	# Warm sunlit Indian sandstone checkerboard courtyard + terracotta curb + road strip
@@ -93,6 +129,12 @@ func _build_ground_plaza() -> void:
 	mat.roughness = 0.88
 	ground.material_override = mat
 	add_child(ground)
+
+	# Perimeter collision bounds so player stays smoothly on the playable plaza
+	_add_static_collider(Vector3(0.0, 1.2, -8.8), Vector3(23.0, 2.4, 1.6))
+	_add_static_collider(Vector3(0.0, 1.2, 11.2), Vector3(23.0, 2.4, 1.4))
+	_add_static_collider(Vector3(-11.4, 1.2, 1.0), Vector3(1.4, 2.4, 21.0))
+	_add_static_collider(Vector3(11.4, 1.2, 1.0), Vector3(1.4, 2.4, 21.0))
 
 	# Terracotta courtyard curb
 	var curb := MeshInstance3D.new()
@@ -131,7 +173,7 @@ func _build_ground_plaza() -> void:
 	road.material_override = rmat
 	add_child(road)
 
-	# Surrounding Indian bazaar shophouses with balconies & marigolds
+	# Surrounding Indian bazaar shophouses with balconies & warm terracotta awnings
 	for i in [-2, -1, 0, 1, 2]:
 		var h := 5.6 + float(absi(i) % 2) * 1.1
 		var house := MeshInstance3D.new()
@@ -204,47 +246,58 @@ func _build_zone_glb_props() -> void:
 	match zone_id:
 		"zone_01_chai_tapri":
 			_place_glb("res://assets/models/zones/tapri/bamboo_canopy.glb", Vector3(0.0, 0.0, -3.2), 4.0, 0.0)
-			_place_glb("res://assets/models/zones/tapri/brass_samovar_kettle.glb", Vector3(-2.6, 0.0, -2.8), 1.35, 15.0)
+			_add_static_collider(Vector3(0.0, 1.0, -3.2), Vector3(4.8, 2.0, 1.6))
+			_place_glb("res://assets/models/zones/tapri/brass_samovar_kettle.glb", Vector3(-2.6, 0.55, -2.8), 1.25, 15.0)
+			_add_static_collider(Vector3(-2.6, 1.0, -2.8), Vector3(1.5, 2.0, 1.5))
 			_place_glb("res://assets/models/zones/tapri/clay_kulhad_stack.glb", Vector3(-0.6, 0.0, -2.5), 0.95, 0.0)
 			_place_glb("res://assets/models/zones/tapri/snack_jar.glb", Vector3(1.5, 0.0, -2.5), 0.95, -10.0)
 			_place_glb("res://assets/models/zones/tapri/plastic_stool.glb", Vector3(-3.6, 0.0, 0.6), 0.75, 10.0)
+			_add_static_collider(Vector3(-3.6, 0.8, 0.6), Vector3(0.9, 1.6, 0.9))
 			_place_glb("res://assets/models/zones/tapri/plastic_stool.glb", Vector3(-2.2, 0.0, 1.4), 0.75, -20.0)
-			var sign_lbl := Label3D.new()
-			sign_lbl.text = "CHAI TAPRI"
-			sign_lbl.font_size = 52
-			sign_lbl.position = Vector3(0.0, 3.15, -2.1)
-			sign_lbl.modulate = Color(1.0, 0.92, 0.45)
-			sign_lbl.outline_size = 8
-			add_child(sign_lbl)
-			var chalk_lbl := Label3D.new()
-			chalk_lbl.text = "CHAI ₹10"
-			chalk_lbl.font_size = 42
-			chalk_lbl.position = Vector3(-2.4, 0.65, -0.5)
-			chalk_lbl.rotation_degrees.y = 20.0
-			chalk_lbl.modulate = Color(1.0, 1.0, 1.0)
-			chalk_lbl.outline_size = 10
-			add_child(chalk_lbl)
+			_add_static_collider(Vector3(-2.2, 0.8, 1.4), Vector3(0.9, 1.6, 0.9))
+			_add_sign_label("CHAI TAPRI", Vector3(0.0, 3.25, -2.1), 52, Color(1.0, 0.92, 0.45))
+			_add_sign_label("CHAI ₹10", Vector3(-2.4, 0.75, -0.5), 40, Color(1.0, 1.0, 1.0))
 		"zone_02_kirana_store":
 			_place_glb("res://assets/models/zones/kirana/kirana_counter.glb", Vector3(0.0, 0.0, -2.6), 1.5, 0.0)
+			_add_static_collider(Vector3(0.0, 1.0, -2.6), Vector3(4.6, 2.0, 1.6))
 			_place_glb("res://assets/models/zones/kirana/spice_shelf.glb", Vector3(-3.2, 0.0, -4.4), 2.8, 0.0)
+			_add_static_collider(Vector3(-3.2, 1.0, -4.4), Vector3(2.2, 2.0, 1.3))
 			_place_glb("res://assets/models/zones/kirana/rice_dal_sacks.glb", Vector3(3.2, 0.0, -3.8), 1.4, -20.0)
+			_add_static_collider(Vector3(3.2, 1.0, -3.8), Vector3(1.8, 2.0, 1.5))
 			_place_glb("res://assets/models/zones/kirana/brass_scale.glb", Vector3(0.5, 0.95, -2.5), 0.65, 0.0)
 			_place_glb("res://assets/models/zones/kirana/delivery_scooter.glb", Vector3(6.2, 0.0, 4.2), 1.5, -35.0)
+			_add_static_collider(Vector3(6.2, 1.0, 4.2), Vector3(1.6, 2.0, 2.2))
+			_add_sign_label("SHARMA KIRANA", Vector3(0.0, 3.35, -2.1), 48, Color(1.0, 0.94, 0.55))
 		"zone_03_surat_textile":
 			_place_glb("res://assets/models/zones/surat/textile_arch.glb", Vector3(0.0, 0.0, -5.2), 4.8, 0.0)
+			_add_static_collider(Vector3(0.0, 1.0, -5.2), Vector3(5.6, 2.0, 1.7))
 			_place_glb("res://assets/models/zones/surat/jacquard_loom.glb", Vector3(-3.2, 0.0, -2.2), 2.1, 12.0)
+			_add_static_collider(Vector3(-3.2, 1.0, -2.2), Vector3(2.5, 2.0, 1.9))
 			_place_glb("res://assets/models/zones/surat/silk_rolls.glb", Vector3(3.2, 0.0, -2.4), 2.2, -18.0)
+			_add_static_collider(Vector3(3.2, 1.0, -2.4), Vector3(2.1, 2.0, 1.7))
 			_place_glb("res://assets/models/zones/surat/shipping_crate.glb", Vector3(-5.0, 0.0, 2.2), 1.5, 15.0)
+			_add_static_collider(Vector3(-5.0, 1.0, 2.2), Vector3(1.7, 2.0, 1.7))
+			_add_sign_label("SURAT SILK & TEXTILE HUB", Vector3(0.0, 4.0, -4.4), 46, Color(1.0, 0.9, 0.45))
 		"zone_04_bengaluru_tech":
 			_place_glb("res://assets/models/zones/bengaluru/tech_tower_facade.glb", Vector3(0.0, 0.0, -6.0), 6.2, 0.0)
+			_add_static_collider(Vector3(0.0, 1.0, -6.0), Vector3(6.6, 2.0, 2.1))
 			_place_glb("res://assets/models/zones/bengaluru/server_rack.glb", Vector3(-3.6, 0.0, -2.6), 2.4, 15.0)
+			_add_static_collider(Vector3(-3.6, 1.0, -2.6), Vector3(2.1, 2.0, 1.7))
 			_place_glb("res://assets/models/zones/bengaluru/coffee_kiosk.glb", Vector3(3.5, 0.0, -2.5), 2.2, -15.0)
+			_add_static_collider(Vector3(3.5, 1.0, -2.5), Vector3(2.1, 2.0, 1.7))
 			_place_glb("res://assets/models/zones/bengaluru/helipad_ring.glb", Vector3(7.2, 0.02, 4.8), 0.35, 0.0)
+			# Parked Executive EV SUV in Bengaluru campus bay
+			_place_glb("res://assets/models/vehicles/garage_04_executive_suv.glb", Vector3(-7.0, 0.0, -4.2), 1.9, 25.0)
+			_add_static_collider(Vector3(-7.0, 1.0, -4.2), Vector3(2.3, 2.0, 3.2))
+			_add_sign_label("BENGALURU TECH PARK", Vector3(0.0, 4.5, -4.8), 46, Color(0.55, 0.96, 1.0))
 		"zone_05_dalal_street_ipo":
 			_place_glb("res://assets/models/zones/ipo/ipo_rotunda.glb", Vector3(0.0, 0.0, -6.2), 5.6, 0.0)
+			_add_static_collider(Vector3(0.0, 1.0, -6.2), Vector3(6.2, 2.0, 2.1))
 			_place_glb("res://assets/models/zones/ipo/led_ticker.glb", Vector3(0.0, 3.8, -3.5), 1.2, 0.0)
 			_place_glb("res://assets/models/zones/ipo/ipo_bell.glb", Vector3(0.0, 0.0, -1.6), 2.4, 0.0)
+			_add_static_collider(Vector3(0.0, 1.0, -1.6), Vector3(2.0, 2.0, 2.0))
 			_place_glb("res://assets/models/zones/ipo/bull_statue.glb", Vector3(-4.5, 0.0, 2.4), 1.9, 35.0)
+			_add_static_collider(Vector3(-4.5, 1.0, 2.4), Vector3(2.3, 2.0, 2.1))
 
 	# Diwali festival overlay (hidden until Festival Surge event)
 	_diwali_node = _place_glb("res://assets/models/props/festival_diwali_kit.glb", Vector3(0.0, 0.0, -1.0), 3.0, 0.0)
@@ -254,59 +307,309 @@ func _build_zone_glb_props() -> void:
 	_investor_van_node = _place_glb("res://assets/models/props/investor_van.glb", Vector3(6.8, 0.0, 9.2), 2.4, -90.0)
 	_investor_van_node.visible = false
 
+func _build_stage_architecture() -> void:
+	match zone_id:
+		"zone_01_chai_tapri":
+			# Brick hearth pedestal under samovar kettle + warm fire glow
+			_add_box_mesh(Vector3(-2.6, 0.28, -2.8), Vector3(1.5, 0.56, 1.5), Color(0.55, 0.24, 0.14), 0.88)
+			var fire := OmniLight3D.new()
+			fire.light_color = Color(1.0, 0.58, 0.18)
+			fire.light_energy = 1.6
+			fire.omni_range = 4.2
+			fire.position = Vector3(-2.6, 0.95, -2.6)
+			add_child(fire)
+			# Saffron & cream striped awning slats over tapri stall
+			for idx in range(7):
+				var col := Color(0.95, 0.45, 0.08) if (idx % 2 == 0) else Color(0.99, 0.94, 0.82)
+				var slat := _add_box_mesh(Vector3(-2.4 + idx * 0.8, 2.85, -2.2), Vector3(0.78, 0.1, 2.3), col, 0.72)
+				slat.rotation_degrees.x = 12.0
+		"zone_02_kirana_store":
+			# Open cutaway turquoise & cream Kirana walls + striped awning + glowing glass cooler
+			_add_box_mesh(Vector3(0.0, 1.6, -5.6), Vector3(9.4, 3.2, 0.35), Color(0.96, 0.91, 0.79), 0.85)
+			_add_box_mesh(Vector3(-4.55, 1.6, -3.5), Vector3(0.35, 3.2, 4.2), Color(0.08, 0.56, 0.62), 0.80)
+			_add_box_mesh(Vector3(4.55, 1.6, -3.5), Vector3(0.35, 3.2, 4.2), Color(0.08, 0.56, 0.62), 0.80)
+			_add_static_collider(Vector3(-4.55, 1.0, -3.5), Vector3(0.6, 2.0, 4.2))
+			_add_static_collider(Vector3(4.55, 1.0, -3.5), Vector3(0.6, 2.0, 4.2))
+			for idx in range(8):
+				var col := Color(0.06, 0.52, 0.60) if (idx % 2 == 0) else Color(0.98, 0.92, 0.80)
+				var slat := _add_box_mesh(Vector3(-3.15 + idx * 0.9, 3.25, -1.8), Vector3(0.88, 0.12, 2.0), col, 0.7)
+				slat.rotation_degrees.x = 14.0
+			var cooler := _add_box_mesh(Vector3(4.0, 1.05, -2.6), Vector3(0.9, 2.1, 0.9), Color(0.55, 0.90, 0.98), 0.25, Color(0.2, 0.75, 0.95), 0.45)
+			cooler.name = "LassiCooler"
+		"zone_03_surat_textile":
+			# Sandstone colonnade pillars + spinning gold-trimmed loom flywheel + silk banners
+			for px in [-5.2, -2.6, 2.6, 5.2]:
+				_add_box_mesh(Vector3(px, 2.1, -5.8), Vector3(0.65, 4.2, 0.65), Color(0.87, 0.68, 0.46), 0.82)
+			var loom_wheel := Node3D.new()
+			loom_wheel.position = Vector3(-3.2, 1.35, -1.25)
+			add_child(loom_wheel)
+			var rim := MeshInstance3D.new()
+			var cmesh := CylinderMesh.new()
+			cmesh.top_radius = 0.52
+			cmesh.bottom_radius = 0.52
+			cmesh.height = 0.14
+			rim.mesh = cmesh
+			rim.rotation_degrees.x = 90.0
+			var rmat := StandardMaterial3D.new()
+			rmat.albedo_color = Color(0.92, 0.68, 0.18)
+			rmat.metallic = 0.65
+			rmat.roughness = 0.35
+			rim.material_override = rmat
+			loom_wheel.add_child(rim)
+			var spoke := _add_box_mesh(Vector3.ZERO, Vector3(0.98, 0.1, 0.18), Color(0.52, 0.24, 0.08), 0.7)
+			spoke.reparent(loom_wheel)
+			_spin_nodes.append(loom_wheel)
+			for idx in range(2):
+				var bx := -3.8 if idx == 0 else 3.8
+				var bcol := Color(0.86, 0.18, 0.36) if idx == 0 else Color(0.95, 0.58, 0.08)
+				_add_box_mesh(Vector3(bx, 2.6, -5.45), Vector3(1.1, 2.6, 0.08), bcol, 0.75)
+		"zone_04_bengaluru_tech":
+			# Cyan-tinted glass atrium wall + blinking server rack LED strips + cyber plaza trim
+			var glass := _add_box_mesh(Vector3(0.0, 2.4, -6.6), Vector3(11.6, 4.8, 0.28), Color(0.24, 0.72, 0.92), 0.15, Color(0.10, 0.52, 0.85), 0.35)
+			var gmat := glass.material_override as StandardMaterial3D
+			if gmat:
+				gmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+				gmat.albedo_color.a = 0.68
+			for row in range(4):
+				var lmat := StandardMaterial3D.new()
+				var c := Color(0.15, 0.95, 0.55) if (row % 2 == 0) else Color(0.18, 0.82, 1.0)
+				lmat.albedo_color = c
+				lmat.emission_enabled = true
+				lmat.emission = c
+				lmat.emission_energy_multiplier = 1.4
+				var strip := MeshInstance3D.new()
+				var b := BoxMesh.new()
+				b.size = Vector3(1.15, 0.10, 0.12)
+				strip.mesh = b
+				strip.position = Vector3(-3.6, 0.65 + row * 0.45, -1.72)
+				strip.material_override = lmat
+				add_child(strip)
+				_led_mats.append(lmat)
+		"zone_05_dalal_street_ipo":
+			# Sandstone colonnade pillars
+			for px in [-6.0, -3.2, 3.2, 6.0]:
+				_add_box_mesh(Vector3(px, 2.4, -6.8), Vector3(0.75, 4.8, 0.75), Color(0.88, 0.74, 0.54), 0.80)
+			# Narrow Crimson Velvet Red Carpet leading up center aisle (width 1.85m, avoids overlap)
+			_add_box_mesh(Vector3(0.0, 0.025, 2.4), Vector3(1.85, 0.03, 9.2), Color(0.68, 0.08, 0.12), 0.85)
+			# Gold stanchion bollards flanking the red carpet
+			for sz in [-1.0, 1.4, 3.8, 6.2]:
+				for sx in [-1.05, 1.05]:
+					_add_box_mesh(Vector3(sx, 0.42, sz), Vector3(0.12, 0.84, 0.12), Color(0.95, 0.76, 0.18), 0.30, Color(0.9, 0.7, 0.15), 0.2)
+			# Animated Swaying Bronze Bell Pendant above IPO bell dais
+			_bell_pivot = Node3D.new()
+			_bell_pivot.position = Vector3(0.0, 2.75, -1.6)
+			add_child(_bell_pivot)
+			var bell_body := MeshInstance3D.new()
+			var bcone := CylinderMesh.new()
+			bcone.top_radius = 0.18
+			bcone.bottom_radius = 0.42
+			bcone.height = 0.58
+			bell_body.mesh = bcone
+			bell_body.position = Vector3(0.0, -0.35, 0.0)
+			var gmat := StandardMaterial3D.new()
+			gmat.albedo_color = Color(0.96, 0.74, 0.16)
+			gmat.metallic = 0.78
+			gmat.roughness = 0.25
+			gmat.emission_enabled = true
+			gmat.emission = Color(0.85, 0.62, 0.10)
+			gmat.emission_energy_multiplier = 0.25
+			bell_body.material_override = gmat
+			_bell_pivot.add_child(bell_body)
+			# BSE Obsidian-and-Emerald Scrolling LED Stock Ticker
+			_add_box_mesh(Vector3(0.0, 4.35, -4.15), Vector3(8.4, 0.85, 0.35), Color(0.05, 0.08, 0.08), 0.45)
+			_ticker_lbl = Label3D.new()
+			_ticker_lbl.text = TICKER_TEXT.substr(0, 34)
+			_ticker_lbl.font_size = 44
+			_ticker_lbl.position = Vector3(0.0, 4.35, -3.95)
+			_ticker_lbl.modulate = Color(0.25, 1.0, 0.48)
+			_ticker_lbl.outline_size = 6
+			add_child(_ticker_lbl)
+
+func _add_sign_label(txt: String, pos: Vector3, fsize: int, col: Color) -> void:
+	var lbl := Label3D.new()
+	lbl.text = txt
+	lbl.font_size = fsize
+	lbl.position = pos
+	lbl.modulate = col
+	lbl.outline_size = 8
+	add_child(lbl)
+
+func _add_box_mesh(pos: Vector3, size: Vector3, col: Color, rough: float = 0.8, emit: Color = Color.BLACK, emit_energy: float = 0.0) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var box := BoxMesh.new()
+	box.size = size
+	mi.mesh = box
+	mi.position = pos
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = col
+	mat.roughness = rough
+	if emit_energy > 0.0:
+		mat.emission_enabled = true
+		mat.emission = emit
+		mat.emission_energy_multiplier = emit_energy
+	mi.material_override = mat
+	add_child(mi)
+	return mi
+
+func _build_steam_puffs() -> void:
+	if zone_id != "zone_01_chai_tapri" and zone_id != "zone_02_kirana_store":
+		return
+	for i in range(5):
+		var puff := MeshInstance3D.new()
+		var sm := SphereMesh.new()
+		sm.radius = 0.16
+		sm.height = 0.32
+		puff.mesh = sm
+		var pmat := StandardMaterial3D.new()
+		pmat.albedo_color = Color(1.0, 0.98, 0.94, 0.65)
+		pmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		pmat.roughness = 1.0
+		puff.material_override = pmat
+		puff.position = Vector3(-2.6, 1.4, -2.7)
+		add_child(puff)
+		_steam_puffs.append({"node": puff, "mat": pmat, "phase": float(i) * 0.2})
+
+func _animate_stage_effects(delta: float) -> void:
+	for s in _spin_nodes:
+		if is_instance_valid(s):
+			s.rotation.z += delta * 2.4
+	for r in _rotor_nodes:
+		if is_instance_valid(r):
+			r.rotation.y += delta * 14.0
+	for i in range(_led_mats.size()):
+		var pulse := 0.5 + 0.5 * sin(_anim_time * 4.5 + float(i) * 1.1)
+		_led_mats[i].emission_energy_multiplier = 0.6 + pulse * 1.4
+	if _bell_pivot and is_instance_valid(_bell_pivot):
+		_bell_pivot.rotation.z = sin(_anim_time * 2.8) * 0.22
+	if _ticker_lbl and is_instance_valid(_ticker_lbl):
+		_ticker_scroll_idx = fmod(_ticker_scroll_idx + delta * 6.5, float(TICKER_TEXT.length() - 34))
+		_ticker_lbl.text = TICKER_TEXT.substr(int(_ticker_scroll_idx), 34)
+	for i in range(_pad_beacons.size()):
+		var b := _pad_beacons[i]
+		if is_instance_valid(b):
+			b.position.y = 0.85 + sin(_anim_time * 3.0 + float(i)) * 0.14
+			b.rotation.y += delta * 1.8
+	for sp in _steam_puffs:
+		var node: MeshInstance3D = sp["node"]
+		var mat: StandardMaterial3D = sp["mat"]
+		var p := fmod(_anim_time * 0.55 + float(sp["phase"]), 1.0)
+		node.position = Vector3(-2.6 + sin(p * TAU + float(sp["phase"]) * 4.0) * 0.22, 1.35 + p * 1.8, -2.7)
+		var sc := 0.55 + p * 1.3
+		node.scale = Vector3(sc, sc, sc)
+		mat.albedo_color.a = (1.0 - p) * 0.55
+
+func _spawn_burst(origin: Vector3, color: Color, count: int = 8) -> void:
+	for i in range(count):
+		var mi := MeshInstance3D.new()
+		var sm := SphereMesh.new()
+		sm.radius = 0.11
+		sm.height = 0.22
+		mi.mesh = sm
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = color
+		mat.emission_enabled = true
+		mat.emission = color
+		mat.emission_energy_multiplier = 0.85
+		mi.material_override = mat
+		mi.position = origin + Vector3(0.0, 0.5, 0.0)
+		add_child(mi)
+		var angle := (float(i) / float(count)) * TAU + randf_range(-0.3, 0.3)
+		var spd := randf_range(1.8, 3.6)
+		var vel := Vector3(cos(angle) * spd, randf_range(3.2, 5.2), sin(angle) * spd)
+		_burst_fx.append({"node": mi, "vel": vel, "life": 0.72})
+
+func _animate_bursts(delta: float) -> void:
+	var i := _burst_fx.size() - 1
+	while i >= 0:
+		var fx: Dictionary = _burst_fx[i]
+		var next_life := float(fx["life"]) - delta
+		fx["life"] = next_life
+		if next_life <= 0.0:
+			(fx["node"] as Node3D).queue_free()
+			_burst_fx.remove_at(i)
+		else:
+			var vel: Vector3 = fx["vel"]
+			vel.y -= 11.5 * delta
+			fx["vel"] = vel
+			var n: Node3D = fx["node"]
+			n.position += vel * delta
+			var s := clampf(next_life * 1.4, 0.05, 1.0)
+			n.scale = Vector3(s, s, s)
+		i -= 1
+
 func _build_interactive_stations() -> void:
-	_create_floor_ring(BREW_POS, Color(0.96, 0.62, 0.14), "BREW CHAI")
+	var item_label := GameManager.get_zone_item_label(zone_id).to_upper()
+	_create_floor_ring(BREW_POS, Color(0.96, 0.62, 0.14), "PREP " + item_label)
 	_create_floor_ring(SERVE_POS, Color(0.14, 0.78, 0.38), "SERVE")
 	_create_floor_ring(CASH_TRAY_POS, Color(0.95, 0.80, 0.15), "CASH")
 
 func _build_upgrade_pads() -> void:
-	var pad_defs := [
-		{"id": zone_id + "_boiler", "label": "Boiler Lv.2", "cost": base_payout * 7.0, "pos": Vector3(-5.2, 0.0, -0.8), "type": "boiler"},
-		{"id": zone_id + "_seating", "label": "Extra Stools", "cost": base_payout * 12.0, "pos": Vector3(-5.2, 0.0, 2.6), "type": "seating"},
-		{"id": zone_id + "_master", "label": "Hire Chai Master", "cost": base_payout * 18.0, "pos": Vector3(5.6, 0.0, -0.8), "type": "chai_master"},
-		{"id": zone_id + "_cashier", "label": "Hire Cashier", "cost": base_payout * 30.0, "pos": Vector3(5.6, 0.0, 2.6), "type": "cashier"},
-		{"id": zone_id + "_rider", "label": "Delivery Rider", "cost": base_payout * 50.0, "pos": Vector3(5.6, 0.0, 6.0), "type": "rider"},
-	]
-	if next_zone_id != "":
-		pad_defs.append({"id": zone_id + "_next", "label": "Unlock Next Zone", "cost": next_zone_cost, "pos": Vector3(-1.5, 0.0, 6.6), "type": "next_zone"})
-
-	for pd in pad_defs:
-		if pd["id"] in GameManager.purchased_pads:
-			_apply_pad_effect(pd["type"])
+	var catalog: Array = GameManager.PAD_CATALOG.get(zone_id, [])
+	for pd in catalog:
+		var pid := str(pd["id"])
+		var ptype := str(pd["type"])
+		if pid in GameManager.purchased_pads:
+			_apply_pad_effect(ptype, false)
 			continue
 		var pad_node := Node3D.new()
 		pad_node.position = pd["pos"]
 		add_child(pad_node)
+
+		var is_gate := (ptype == "next_zone" or ptype == "ipo_bell")
+		var pad_col := Color(0.96, 0.72, 0.12) if is_gate else Color(0.10, 0.65, 0.30)
+
 		var pad_mat_mesh := MeshInstance3D.new()
 		var pbox := BoxMesh.new()
-		pbox.size = Vector3(1.55, 0.05, 1.55)
+		pbox.size = Vector3(1.65, 0.06, 1.65)
 		pad_mat_mesh.mesh = pbox
-		pad_mat_mesh.position = Vector3(0.0, 0.025, 0.0)
+		pad_mat_mesh.position = Vector3(0.0, 0.03, 0.0)
 		var pmat := StandardMaterial3D.new()
-		pmat.albedo_color = Color(0.10, 0.65, 0.30, 0.88)
+		pmat.albedo_color = Color(pad_col.r, pad_col.g, pad_col.b, 0.90)
 		pmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		pmat.emission_enabled = true
-		pmat.emission = Color(0.14, 0.85, 0.42)
-		pmat.emission_energy_multiplier = 0.65
+		pmat.emission = pad_col
+		pmat.emission_energy_multiplier = 0.75
 		pad_mat_mesh.material_override = pmat
 		pad_node.add_child(pad_mat_mesh)
+
 		var glb_ring := ModelLoader.instantiate_glb("res://assets/models/props/floor_upgrade_pad.glb", 0.28, 0.0)
 		pad_node.add_child(glb_ring)
+
+		# Rotating floating diamond beacon above pad
+		var beacon := MeshInstance3D.new()
+		var bmesh := BoxMesh.new()
+		bmesh.size = Vector3(0.28, 0.28, 0.28)
+		beacon.mesh = bmesh
+		beacon.position = Vector3(0.0, 0.85, 0.0)
+		beacon.rotation_degrees = Vector3(45.0, 0.0, 45.0)
+		var bmat := StandardMaterial3D.new()
+		bmat.albedo_color = pad_col
+		bmat.emission_enabled = true
+		bmat.emission = pad_col
+		bmat.emission_energy_multiplier = 1.15
+		beacon.material_override = bmat
+		pad_node.add_child(beacon)
+		_pad_beacons.append(beacon)
+
+		var already_paid := clampf(float(GameManager.pad_progress.get(pid, 0.0)), 0.0, float(pd["cost"]))
 		var lbl := Label3D.new()
-		lbl.text = "%s\n%s" % [pd["label"], EconomyManager.format_inr(pd["cost"])]
+		lbl.text = "%s\n%s" % [pd["label"], EconomyManager.format_inr(maxf(0.0, float(pd["cost"]) - already_paid))]
 		lbl.font_size = 38
 		lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		lbl.position = Vector3(0.0, 1.15, 0.0)
-		lbl.modulate = Color(0.95, 1.0, 0.85)
+		lbl.position = Vector3(0.0, 1.38, 0.0)
+		lbl.modulate = Color(1.0, 0.94, 0.65) if is_gate else Color(0.95, 1.0, 0.85)
+		lbl.outline_size = 6
 		pad_node.add_child(lbl)
+
 		_pads.append({
-			"id": pd["id"],
-			"label": pd["label"],
-			"type": pd["type"],
+			"id": pid,
+			"label": str(pd["label"]),
+			"type": ptype,
 			"pos": pd["pos"],
 			"cost": float(pd["cost"]),
-			"paid": 0.0,
+			"paid": already_paid,
 			"node": pad_node,
+			"beacon": beacon,
 			"label3d": lbl,
 			"done": false,
 		})
@@ -315,6 +618,7 @@ func _build_garage() -> void:
 	_garage_node = Node3D.new()
 	_garage_node.position = Vector3(-7.4, 0.0, 6.4)
 	add_child(_garage_node)
+	_add_static_collider(Vector3(-7.4, 1.0, 6.4), Vector3(2.4, 2.0, 2.2))
 	_refresh_garage()
 
 func _refresh_garage() -> void:
@@ -322,6 +626,7 @@ func _refresh_garage() -> void:
 		return
 	for c in _garage_node.get_children():
 		c.queue_free()
+	_rotor_nodes.clear()
 	if GameManager.garage_tier <= 0:
 		return
 	var map := {
@@ -334,6 +639,26 @@ func _refresh_garage() -> void:
 	var entry: Array = map.get(GameManager.garage_tier, map[1])
 	var model := ModelLoader.instantiate_glb(entry[0], float(entry[1]), 35.0)
 	_garage_node.add_child(model)
+	if GameManager.garage_tier == 5:
+		var rotor_hub := Node3D.new()
+		rotor_hub.position = Vector3(0.0, 2.75, 0.0)
+		_garage_node.add_child(rotor_hub)
+		var b1 := MeshInstance3D.new()
+		var m1 := BoxMesh.new()
+		m1.size = Vector3(3.4, 0.05, 0.16)
+		b1.mesh = m1
+		var rmat := StandardMaterial3D.new()
+		rmat.albedo_color = Color(0.18, 0.22, 0.28)
+		rmat.metallic = 0.6
+		b1.material_override = rmat
+		rotor_hub.add_child(b1)
+		var b2 := MeshInstance3D.new()
+		var m2 := BoxMesh.new()
+		m2.size = Vector3(0.16, 0.05, 3.4)
+		b2.mesh = m2
+		b2.material_override = rmat
+		rotor_hub.add_child(b2)
+		_rotor_nodes.append(rotor_hub)
 
 func _update_customer_spawning(delta: float) -> void:
 	var active_waiting := 0
@@ -353,6 +678,7 @@ func _spawn_customer(is_vip: bool, instant_slot: bool = false) -> void:
 		return
 	var glb_path := "res://assets/models/characters/vip_politician.glb" if is_vip else "res://assets/models/characters/customer_base.glb"
 	var root := Node3D.new()
+	root.add_to_group("customers")
 	var model := ModelLoader.instantiate_glb(glb_path, 1.85 if is_vip else 1.70, 0.0)
 	root.add_child(model)
 	var slot_pos: Vector3 = QUEUE_SLOTS[slot_idx] as Vector3
@@ -367,12 +693,14 @@ func _spawn_customer(is_vip: bool, instant_slot: bool = false) -> void:
 			Vector3(1.4, 0.0, 7.2),
 			slot_pos,
 		]
+	var order_word := GameManager.get_zone_item_label(zone_id).to_upper()
 	var bubble := Label3D.new()
-	bubble.text = "VIP 5x CHAI!" if is_vip else "CHAI!"
+	bubble.text = ("VIP 5x " + order_word + "!") if is_vip else (order_word + "!")
 	bubble.font_size = 34
 	bubble.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	bubble.position = Vector3(0.0, 2.25, 0.0)
 	bubble.modulate = Color(1.0, 0.85, 0.2) if is_vip else Color(1.0, 0.96, 0.85)
+	bubble.outline_size = 6
 	root.add_child(bubble)
 	ModelLoader.play_glb_animation(model, "Idle" if instant_slot else "Walk", true, 0.0)
 	add_child(root)
@@ -399,7 +727,21 @@ func _find_free_queue_slot() -> int:
 			return i
 	return -1
 
+func _compact_queue() -> void:
+	var active: Array[Dictionary] = []
+	for c in _customers:
+		if c["state"] in ["walking", "waiting"]:
+			active.append(c)
+	active.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a["slot"]) < int(b["slot"]))
+	for idx in range(active.size()):
+		var c := active[idx]
+		if int(c["slot"]) != idx:
+			c["slot"] = idx
+			c["state"] = "walking"
+			c["waypoints"] = [QUEUE_SLOTS[idx] as Vector3]
+
 func _update_customers(delta: float) -> void:
+	var compacted_needed := false
 	var i := _customers.size() - 1
 	while i >= 0:
 		var c: Dictionary = _customers[i]
@@ -436,17 +778,21 @@ func _update_customers(delta: float) -> void:
 					ModelLoader.play_glb_animation(visual, "Walk", true, 0.14)
 		elif c["state"] == "waiting":
 			ModelLoader.play_glb_animation(visual, "Idle", true, 0.18)
-			c["patience"] -= delta
-			if c["patience"] <= 0.0:
+			var next_patience := float(c["patience"]) - delta
+			c["patience"] = next_patience
+			if next_patience <= 0.0:
 				c["state"] = "leaving"
 				c["waypoints"] = [Vector3(3.0, 0.0, 8.6), Vector3(11.0, 0.0, 8.6)]
 				c["bubble"].text = "TOO SLOW!"
 				c["bubble"].modulate = Color(1.0, 0.35, 0.3)
 				AudioManager.play_sfx("sfx_customer_angry")
+				compacted_needed = true
 		i -= 1
+	if compacted_needed:
+		_compact_queue()
 
 func _update_player_interactions(delta: float) -> void:
-	# 1. Brew / Pick up Chai at kettle counter
+	# 1. Brew / Prep stage supply at counter
 	if _player.global_position.distance_to(BREW_POS) < 2.2:
 		_brew_timer += delta * (1.0 + (_boiler_level - 1) * 0.65)
 		if _brew_timer >= 0.42:
@@ -456,7 +802,7 @@ func _update_player_interactions(delta: float) -> void:
 	else:
 		_brew_timer = 0.0
 
-	# 2. Serve queued customers when carrying Chai near counter
+	# 2. Serve queued customers when carrying supply near counter
 	if _player.global_position.distance_to(SERVE_POS) < 2.4 and _player.carried_items.size() > 0:
 		_serve_timer += delta
 		if _serve_timer >= 0.32:
@@ -476,7 +822,9 @@ func _serve_next_waiting_customer(by_player: bool) -> bool:
 			var boiler_mult := 1.0 + (_boiler_level - 1) * 0.5
 			var payout := base_payout * vip_mult * boiler_mult * EconomyManager.get_global_income_multiplier()
 			_spawn_cash_stack(payout, c["is_vip"])
+			_spawn_burst((c["node"] as Node3D).position, Color(1.0, 0.88, 0.25) if c["is_vip"] else Color(0.35, 0.96, 0.55), 8 if c["is_vip"] else 5)
 			GameManager.chais_served += 1
+			_compact_queue()
 			if by_player:
 				_player.trigger_serve_animation()
 				AudioManager.play_sfx("sfx_kulhad_clink", 0.07)
@@ -507,6 +855,7 @@ func _update_cash_pickup() -> void:
 			cs["node"].queue_free()
 		_cash_stacks.clear()
 		EconomyManager.add_rupees(total, true)
+		_spawn_burst(CASH_TRAY_POS, Color(0.98, 0.82, 0.18), 10 if big else 6)
 		AudioManager.play_sfx("sfx_cash_stack_big" if (big or total >= base_payout * 4.0) else "sfx_cash_pickup")
 		EventBus.camera_shake_requested.emit(0.22 if big else 0.1)
 
@@ -540,58 +889,92 @@ func _update_upgrade_pads(delta: float) -> void:
 			var remaining := float(p["cost"]) - float(p["paid"])
 			var step := minf(remaining, maxf(float(p["cost"]) * 0.9, 180.0) * delta)
 			if step > 0.0 and EconomyManager.spend_rupees(step):
-				p["paid"] += step
-				p["label3d"].text = "%s\n%s" % [p["label"], EconomyManager.format_inr(maxf(0.0, float(p["cost"]) - float(p["paid"])))]
+				var new_paid := float(p["paid"]) + step
+				p["paid"] = new_paid
+				GameManager.pad_progress[p["id"]] = new_paid
+				var rem_after := maxf(0.0, float(p["cost"]) - new_paid)
+				var pct := int(round((new_paid / maxf(1.0, float(p["cost"]))) * 100.0))
+				p["label3d"].text = "%s\n%s (%d%%)" % [p["label"], EconomyManager.format_inr(rem_after), pct]
 				if randf() < 0.25:
 					AudioManager.play_sfx("sfx_pad_drain_tick", 0.08, -8.0)
-				if float(p["paid"]) >= float(p["cost"]) - 0.1:
+				if new_paid >= float(p["cost"]) - 0.1:
 					p["done"] = true
+					_pad_beacons.erase(p["beacon"])
 					p["node"].queue_free()
-					GameManager.purchased_pads.append(p["id"])
-					_apply_pad_effect(p["type"])
+					GameManager.pad_progress.erase(p["id"])
+					if not (p["id"] in GameManager.purchased_pads):
+						GameManager.purchased_pads.append(p["id"])
+					GameManager.recompute_passive_income()
+					_spawn_burst(p["pos"], Color(0.25, 0.96, 0.55), 14)
+					_apply_pad_effect(p["type"], true)
+					SaveManager.save_game()
 					EventBus.pad_purchased.emit(p["id"], zone_id, float(p["cost"]))
 					EventBus.camera_shake_requested.emit(0.32)
 
-func _apply_pad_effect(effect_type: String) -> void:
+func _apply_pad_effect(effect_type: String, play_audio: bool = true) -> void:
 	match effect_type:
 		"boiler":
 			_boiler_level += 1
-			EconomyManager.passive_income_per_sec += base_payout * 0.45
-			AudioManager.play_sfx("sfx_pad_unlock_pop")
+			if play_audio:
+				AudioManager.play_sfx("sfx_pad_unlock_pop")
 		"seating":
 			_max_queue = 6
-			_place_glb("res://assets/models/zones/tapri/plastic_stool.glb", Vector3(-4.4, 0.0, 2.2), 0.75, 25.0)
-			_place_glb("res://assets/models/zones/tapri/plastic_stool.glb", Vector3(-3.0, 0.0, 3.0), 0.75, -15.0)
-			EconomyManager.passive_income_per_sec += base_payout * 0.65
-			AudioManager.play_sfx("sfx_pad_unlock_pop")
+			match zone_id:
+				"zone_01_chai_tapri":
+					_place_glb("res://assets/models/zones/tapri/plastic_stool.glb", Vector3(-4.4, 0.0, 2.2), 0.75, 25.0)
+					_place_glb("res://assets/models/zones/tapri/plastic_stool.glb", Vector3(-3.0, 0.0, 3.0), 0.75, -15.0)
+				"zone_02_kirana_store":
+					_place_glb("res://assets/models/zones/kirana/rice_dal_sacks.glb", Vector3(-4.4, 0.0, 2.2), 1.3, 18.0)
+					_place_glb("res://assets/models/zones/kirana/spice_shelf.glb", Vector3(-3.0, 0.0, 3.1), 1.6, -12.0)
+				"zone_03_surat_textile":
+					_place_glb("res://assets/models/zones/surat/silk_rolls.glb", Vector3(-4.4, 0.0, 2.2), 1.5, 20.0)
+					_place_glb("res://assets/models/zones/surat/silk_rolls.glb", Vector3(-2.9, 0.0, 3.1), 1.5, -20.0)
+				"zone_04_bengaluru_tech":
+					_place_glb("res://assets/models/zones/bengaluru/server_rack.glb", Vector3(-4.4, 0.0, 2.2), 1.9, 10.0)
+					_place_glb("res://assets/models/zones/bengaluru/coffee_kiosk.glb", Vector3(-2.8, 0.0, 3.1), 1.7, -15.0)
+				"zone_05_dalal_street_ipo":
+					_place_glb("res://assets/models/zones/ipo/bull_statue.glb", Vector3(-4.4, 0.0, 2.2), 1.5, 25.0)
+			if play_audio:
+				AudioManager.play_sfx("sfx_pad_unlock_pop")
 		"chai_master":
 			if not _has_chai_master:
 				_has_chai_master = true
 				var s := _place_glb("res://assets/models/characters/staff_chai_master.glb", Vector3(-1.2, 0.0, -1.6), 1.72, 0.0)
 				ModelLoader.play_glb_animation(s, "Serve", true, 0.0)
 				_staff_nodes.append(s)
-				GameManager.staff_hired_count += 1
-				AudioManager.play_sfx("sfx_hire_staff")
+				if play_audio:
+					GameManager.staff_hired_count += 1
+					AudioManager.play_sfx("sfx_hire_staff")
 		"cashier":
 			if not _has_cashier:
 				_has_cashier = true
 				var s := _place_glb("res://assets/models/characters/staff_cashier.glb", Vector3(3.6, 0.0, -0.6), 1.70, -25.0)
 				ModelLoader.play_glb_animation(s, "Serve", true, 0.0)
 				_staff_nodes.append(s)
-				GameManager.staff_hired_count += 1
-				AudioManager.play_sfx("sfx_hire_staff")
+				if play_audio:
+					GameManager.staff_hired_count += 1
+					AudioManager.play_sfx("sfx_hire_staff")
 		"rider":
 			if not _has_delivery_rider:
 				_has_delivery_rider = true
 				var s := _place_glb("res://assets/models/characters/staff_delivery_rider.glb", Vector3(5.2, 0.0, 4.6), 1.70, -35.0)
 				ModelLoader.play_glb_animation(s, "Idle", true, 0.0)
 				_staff_nodes.append(s)
-				GameManager.staff_hired_count += 1
-				AudioManager.play_sfx("sfx_hire_staff")
+				if play_audio:
+					GameManager.staff_hired_count += 1
+					AudioManager.play_sfx("sfx_hire_staff")
 		"next_zone":
 			if next_zone_id != "":
-				GameManager.unlocked_zones.append(next_zone_id)
+				if not (next_zone_id in GameManager.unlocked_zones):
+					GameManager.unlocked_zones.append(next_zone_id)
+				GameManager.active_zone_id = next_zone_id
+				SaveManager.save_game()
 				EventBus.zone_unlocked.emit(next_zone_id)
+		"ipo_bell":
+			if play_audio:
+				AudioManager.play_sfx("sfx_deal_success")
+				_spawn_burst(Vector3(0.0, 1.8, -1.6), Color(1.0, 0.85, 0.2), 20)
+				EconomyManager.execute_ipo_prestige()
 
 func _place_glb(res_path: String, pos: Vector3, height: float, yaw_deg: float) -> Node3D:
 	var n := ModelLoader.instantiate_glb(res_path, height, yaw_deg)
@@ -619,6 +1002,7 @@ func _create_floor_ring(pos: Vector3, color: Color, title: String) -> void:
 	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	lbl.position = pos + Vector3(0.0, 0.75, 0.0)
 	lbl.modulate = Color(1.0, 0.98, 0.90)
+	lbl.outline_size = 5
 	add_child(lbl)
 
 func _on_risk_event_started(event_type: String, _dur: float, _payload: Dictionary) -> void:

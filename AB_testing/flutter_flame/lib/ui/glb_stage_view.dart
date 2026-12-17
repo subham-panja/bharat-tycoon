@@ -88,6 +88,7 @@ class _GlbStageViewState extends State<GlbStageView> {
       'playerYaw': s.playerYawDeg,
       'playerMoving': s.playerMoving,
       'carriedItems': s.carriedItems,
+      'customersServed': s.customersServed,
       'riskEvent': s.riskEvent.name,
       'pads': s.currentPads
           .map((p) => {
@@ -96,6 +97,7 @@ class _GlbStageViewState extends State<GlbStageView> {
                 'x': p.x,
                 'z': p.y,
                 'unlocked': p.unlocked,
+                'modelAsset': p.modelAsset,
               })
           .toList(),
       'customers': s.customers
@@ -106,6 +108,7 @@ class _GlbStageViewState extends State<GlbStageView> {
                 'yaw': cu.yawDeg,
                 'isVip': cu.isVip,
                 'walking': cu.isWalking,
+                'served': cu.served,
               })
           .toList(),
       'cashPiles': s.cashPiles

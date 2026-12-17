@@ -63,7 +63,7 @@ func _process(_delta: float) -> void:
 		_player = get_tree().get_first_node_in_group("player") as PlayerController
 	if _player and not get_tree().paused:
 		_player.joystick_vector = joystick.output_vector
-		carry_label.text = "Chai: %d/%d" % [_player.carried_items.size(), _player.max_carry_capacity]
+		carry_label.text = "%s: %d/%d" % [GameManager.get_zone_item_label(), _player.carried_items.size(), _player.max_carry_capacity]
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel") and not home_overlay.visible:

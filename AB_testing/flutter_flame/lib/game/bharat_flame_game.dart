@@ -24,19 +24,20 @@ class BharatFlameGame extends FlameGame {
   int _nextCashId = 1;
   final _rng = Random();
 
-  static const double brewX = -92;
-  static const double brewY = -98;
+  static const double brewX = -94.5;
+  static const double brewY = -49.5;
   static const double counterX = 0;
-  static const double counterY = 12;
-  static const double garageX = -270;
-  static const double garageY = -195;
-  static const double halfArena = 340;
+  static const double counterY = -36;
+  static const double garageX = -225;
+  static const double garageY = 189;
+  static const double halfArena = 333;
+  static const double playerRadius = 21;
 
   static const List<(double, double)> queueSlots = [
-    (0, 108),
-    (0, 174),
-    (0, 240),
-    (72, 260),
+    (0, 63),
+    (0, 126),
+    (0, 189),
+    (0, 252),
   ];
 
   BharatFlameGame({required this.state, required this.audio});
@@ -142,12 +143,19 @@ class BharatFlameGame extends FlameGame {
   void lockDealPitch() {
     final dist = (state.dealCursor - 0.5).abs();
     if (dist <= 0.14) {
-      final win = state.dealStake * 2.5;
+      final win = state.dealStake * 3.0;
       audio.playSfx('sfx/sfx_deal_success.ogg');
       state.rupees += win;
       state.lifetimeRevenue += win;
       state.modal = ActiveModal.none;
-      state.addToast('Shark Deal Won! +${formatINR(win)}');
+      state.addToast('Shark Deal Won! +${formatINR(win)} (3x)');
+    } else if (dist <= 0.28) {
+      final back = state.dealStake * 0.5;
+      audio.playSfx('sfx/sfx_cash_pickup.ogg');
+      state.rupees += back;
+      state.lifetimeRevenue += back;
+      state.modal = ActiveModal.none;
+      state.addToast('Counter-Offer: +${formatINR(back)}');
     } else {
       audio.playSfx('sfx/sfx_deal_miss.ogg');
       state.modal = ActiveModal.none;
@@ -158,13 +166,20 @@ class BharatFlameGame extends FlameGame {
 
   void claimLoginReward() {
     if (state.loginDayClaimed >= BharatData.loginRewards.length) return;
-    final (_, amt) = BharatData.loginRewards[state.loginDayClaimed];
+    final dayIdx = state.loginDayClaimed;
+    final (_, amt) = BharatData.loginRewards[dayIdx];
     audio.playSfx('sfx/sfx_cash_stack_big.ogg');
-    state.rupees += amt;
-    state.lifetimeRevenue += amt;
-    state.gems += 5;
+    if (amt > 0) {
+      state.rupees += amt;
+      state.lifetimeRevenue += amt;
+    }
+    final gemBonus = dayIdx == 1 ? 15 : (dayIdx == 4 ? 50 : (dayIdx == 6 ? 10 : 5));
+    state.gems += gemBonus;
     state.loginDayClaimed += 1;
-    state.addToast('Claimed Day ${state.loginDayClaimed}: +${formatINR(amt)}!');
+    final desc = dayIdx == 6
+        ? '+${formatINR(amt)} & Rare Manager!'
+        : (amt > 0 ? '+${formatINR(amt)} & +$gemBonus Gems' : '+$gemBonus Gems');
+    state.addToast('Claimed Day ${state.loginDayClaimed}: $desc');
     state.save();
   }
 
@@ -177,7 +192,7 @@ class BharatFlameGame extends FlameGame {
       state.customers.clear();
       state.cashPiles.clear();
       state.playerX = 0;
-      state.playerY = 120;
+      state.playerY = 76;
       state.carriedItems = 0;
       state.modal = ActiveModal.none;
       state.recomputeRates();
@@ -195,7 +210,7 @@ class BharatFlameGame extends FlameGame {
       state.customers.clear();
       state.cashPiles.clear();
       state.playerX = 0;
-      state.playerY = 120;
+      state.playerY = 76;
       state.carriedItems = 0;
       state.modal = ActiveModal.none;
       state.recomputeRates();
@@ -236,7 +251,7 @@ class BharatFlameGame extends FlameGame {
     final gain = state.pendingEquity;
     if (gain <= 0) {
       audio.playSfx('sfx/sfx_ui_error.ogg');
-      state.addToast('Grow lifetime revenue past ₹25K for IPO!', positive: false);
+      state.addToast('Grow lifetime revenue past ₹50K for IPO!', positive: false);
       return;
     }
     audio.playSfx('sfx/sfx_ipo_bell_ring.ogg');
@@ -252,12 +267,12 @@ class BharatFlameGame extends FlameGame {
     state.cashPiles.clear();
     state.carriedItems = 0;
     state.playerX = 0;
-    state.playerY = 120;
+    state.playerY = 76;
     state.modal = ActiveModal.none;
     audio.playBgm(BharatData.zones[0].bgmTrack);
     state.recomputeRates();
     _spawnCustomer(forceVip: false);
-    state.addToast('IPO Bell Rung! +$gain Founder Equity!');
+    state.addToast('IPO Bell Rung! +$gain% Founder Equity!');
     state.save();
   }
 
@@ -279,12 +294,66 @@ class BharatFlameGame extends FlameGame {
     state.cashPiles.clear();
     state.carriedItems = 0;
     state.playerX = 0;
-    state.playerY = 120;
+    state.playerY = 76;
     state.phase = ScreenPhase.playing;
     state.recomputeRates();
     _spawnCustomer(forceVip: false);
     state.save();
     state.addToast('Fresh Tapri Started!');
+  }
+
+  (double, double) _resolveObstacles(double cx, double cy, List<ColliderRect> boxes) {
+    var x = cx.clamp(-halfArena, halfArena);
+    var y = cy.clamp(-halfArena, halfArena);
+    for (final b in boxes) {
+      final closestX = x.clamp(b.minX, b.maxX);
+      final closestY = y.clamp(b.minY, b.maxY);
+      final dx = x - closestX;
+      final dy = y - closestY;
+      final distSq = dx * dx + dy * dy;
+      if (distSq < playerRadius * playerRadius) {
+        final dist = sqrt(distSq);
+        if (dist > 0.0001) {
+          final push = playerRadius - dist;
+          x += (dx / dist) * push;
+          y += (dy / dist) * push;
+        } else {
+          final dl = (x - b.minX).abs();
+          final dr = (b.maxX - x).abs();
+          final dt = (y - b.minY).abs();
+          final db = (b.maxY - y).abs();
+          final m = min(min(dl, dr), min(dt, db));
+          if (m == dl) {
+            x = b.minX - playerRadius;
+          } else if (m == dr) {
+            x = b.maxX + playerRadius;
+          } else if (m == dt) {
+            y = b.minY - playerRadius;
+          } else {
+            y = b.maxY + playerRadius;
+          }
+        }
+      }
+    }
+    return (x.clamp(-halfArena, halfArena), y.clamp(-halfArena, halfArena));
+  }
+
+  (double, double) _resolveCustomerOverlap(double cx, double cy) {
+    var x = cx;
+    var y = cy;
+    const minGap = playerRadius + 16.0;
+    for (final c in state.customers) {
+      if (c.leaving) continue;
+      final dx = x - c.x;
+      final dy = y - c.y;
+      final d = sqrt(dx * dx + dy * dy);
+      if (d > 0.001 && d < minGap) {
+        final push = minGap - d;
+        x += (dx / d) * push;
+        y += (dy / d) * push;
+      }
+    }
+    return (x, y);
   }
 
   void _spawnCustomer({required bool forceVip, bool instantSlot = false}) {
@@ -304,10 +373,10 @@ class BharatFlameGame extends FlameGame {
         slotIndex: free,
         isVip: forceVip,
         x: instantSlot ? tx : -305,
-        y: instantSlot ? ty : 290,
+        y: instantSlot ? ty : 275,
         targetX: tx,
         targetY: ty,
-        waypoints: instantSlot ? [(tx, ty)] : [(0.0, 290.0), (tx, ty)],
+        waypoints: instantSlot ? [(tx, ty)] : [(0.0, 275.0), (tx, ty)],
         yawDeg: instantSlot ? 180 : 90,
         isWalking: !instantSlot,
         patience: forceVip ? 26 : 36,
@@ -352,23 +421,29 @@ class BharatFlameGame extends FlameGame {
       return;
     }
 
-    // 1. Move founder with Flame JoystickComponent
+    // 1. Move founder with Flame JoystickComponent + AABB & customer collisions
+    final colliders = BharatData.collidersForZone(state.activeZoneId);
     final speed = (210 + state.currentVehicle.speedBonus) *
         (state.speedBoostTimer > 0 ? 1.45 : 1.0);
     if (!joystick.delta.isZero()) {
       final dir = joystick.relativeDelta;
-      state.playerX = (state.playerX + dir.x * speed * step).clamp(-halfArena, halfArena);
-      state.playerY = (state.playerY + dir.y * speed * step).clamp(-halfArena, halfArena);
+      final candX = state.playerX + dir.x * speed * step;
+      final candY = state.playerY + dir.y * speed * step;
+      final (ox, oy) = _resolveObstacles(candX, candY, colliders);
+      final (nx, ny) = _resolveCustomerOverlap(ox, oy);
+      final (fx, fy) = _resolveObstacles(nx, ny, colliders);
+      state.playerX = fx;
+      state.playerY = fy;
       state.playerYawDeg = atan2(dir.x, dir.y) * 180 / pi;
       state.playerMoving = true;
     } else {
       state.playerMoving = false;
     }
 
-    // 2. Brew Chai when near brass samovar
+    // 2. Brew Chai when near brass samovar / prep station
     final distBrew = _dist(state.playerX, state.playerY, brewX, brewY);
-    if (distBrew < 92 && state.carriedItems < state.carryCapacity) {
-      final rate = state.hasPad(PadKind.equipment) ? 1.55 : 1.0;
+    if (distBrew < 94 && state.carriedItems < state.carryCapacity) {
+      final rate = state.hasPad(PadKind.equipment) ? 1.55 : 1.05;
       state.brewProgress += step * rate;
       if (state.brewProgress >= 1.0) {
         state.brewProgress = 0;
@@ -410,13 +485,13 @@ class BharatFlameGame extends FlameGame {
           state.riskEvent = RiskEventKind.investorVan;
           state.riskEventTimer = 18;
           audio.playSfx('sfx/sfx_investor_van.ogg');
-          state.addToast('Investor Van Outside! Tap Deal for 2.5x!');
+          state.addToast('Investor Van Outside! Tap Deal for 3x!');
         }
       }
     }
 
     // 4. Customer queue spawn & serving
-    final spawnEvery = state.riskEvent == RiskEventKind.festivalSurge ? 2.2 : 4.2;
+    final spawnEvery = state.riskEvent == RiskEventKind.festivalSurge ? 2.1 : 4.0;
     _spawnAccum += step;
     if (_spawnAccum >= spawnEvery &&
         state.customers.where((c) => !c.leaving).length < queueSlots.length) {
@@ -460,18 +535,18 @@ class BharatFlameGame extends FlameGame {
         _dropCash(payout);
         c.served = true;
         c.leaving = true;
-        c.waypoints = [(115.0, 290.0), (355.0, 290.0)];
+        c.waypoints = [(115.0, 275.0), (355.0, 275.0)];
         c.targetX = 355;
-        c.targetY = 290;
+        c.targetY = 275;
         c.isWalking = true;
       } else {
         c.patience -= step;
         if (c.patience <= 0) {
           audio.playSfx('sfx/sfx_customer_angry.ogg', volume: 0.6);
           c.leaving = true;
-          c.waypoints = [(115.0, 290.0), (355.0, 290.0)];
+          c.waypoints = [(115.0, 275.0), (355.0, 275.0)];
           c.targetX = 355;
-          c.targetY = 290;
+          c.targetY = 275;
           c.isWalking = true;
         }
       }
@@ -507,9 +582,9 @@ class BharatFlameGame extends FlameGame {
         _dropCash(payout);
         front.served = true;
         front.leaving = true;
-        front.waypoints = [(115.0, 290.0), (355.0, 290.0)];
+        front.waypoints = [(115.0, 275.0), (355.0, 275.0)];
         front.targetX = 355;
-        front.targetY = 290;
+        front.targetY = 275;
         front.isWalking = true;
       }
     }
@@ -534,7 +609,7 @@ class BharatFlameGame extends FlameGame {
       );
     }
 
-    // 7. Passive income (Delivery Rider + Manager)
+    // 7. Passive income (All unlocked pads across empire)
     _passiveAccum += step;
     if (_passiveAccum >= 1.0) {
       final p = state.passivePerSec * _passiveAccum;
@@ -545,7 +620,9 @@ class BharatFlameGame extends FlameGame {
       }
     }
 
-    // 8. Floor Upgrade Pads drain
+    // 8. Floor Upgrade Pads drain + NextZone/IpoBell triggers
+    var pendingZoneId = -1;
+    var triggerIpo = false;
     for (final pad in state.currentPads) {
       if (pad.unlocked) continue;
       if (_dist(state.playerX, state.playerY, pad.x, pad.y) < 76 && state.rupees > 0) {
@@ -566,10 +643,34 @@ class BharatFlameGame extends FlameGame {
             final isStaff = pad.kind.name.startsWith('staff');
             audio.playSfx(isStaff ? 'sfx/sfx_hire_staff.ogg' : 'sfx/sfx_pad_unlock_pop.ogg');
             state.addToast('Unlocked: ${pad.label}!');
+            if (pad.kind == PadKind.nextZone && state.activeZoneId < BharatData.zones.length - 1) {
+              pendingZoneId = state.activeZoneId + 1;
+            } else if (pad.kind == PadKind.ipoBell) {
+              triggerIpo = true;
+            }
             state.save();
           }
         }
       }
+    }
+
+    if (pendingZoneId >= 0) {
+      state.unlockedZoneIds.add(pendingZoneId);
+      final nextSpec = BharatData.zones[pendingZoneId];
+      audio.playSfx('sfx/sfx_zone_unlock_fanfare.ogg');
+      audio.playBgm(nextSpec.bgmTrack);
+      state.activeZoneId = pendingZoneId;
+      state.customers.clear();
+      state.cashPiles.clear();
+      state.playerX = 0;
+      state.playerY = 76;
+      state.carriedItems = 0;
+      state.recomputeRates();
+      _spawnCustomer(forceVip: false);
+      state.addToast('Grand Opening: ${nextSpec.name}!');
+      state.save();
+    } else if (triggerIpo) {
+      openModal(ActiveModal.ipo);
     }
 
     // Toasts decay
@@ -612,7 +713,7 @@ class BharatFlameGame extends FlameGame {
   }
 }
 
-/// Draws crisp compact floating pad prices & brew progress over the live .glb 3D viewport
+/// Draws crisp compact floating pad prices, progress bars & brew progress over the live .glb 3D viewport
 class _FloatingWorldLabelsComponent extends Component {
   final BharatFlameGame game;
   _FloatingWorldLabelsComponent(this.game);
@@ -622,25 +723,39 @@ class _FloatingWorldLabelsComponent extends Component {
     final s = game.state;
     if (s.phase != ScreenPhase.playing) return;
 
-    // Compact price badges over locked upgrade pads
     for (final pad in s.currentPads) {
       if (pad.unlocked) continue;
+      final isGate = pad.kind == PadKind.nextZone || pad.kind == PadKind.ipoBell;
+      final borderColor = isGate ? const Color(0xFFFACC15) : const Color(0xFF4ADE80);
       final badgeRect = RRect.fromRectAndRadius(
-        Rect.fromCenter(center: Offset(pad.x, pad.y - 18), width: 92, height: 24),
+        Rect.fromCenter(center: Offset(pad.x, pad.y - 20), width: 108, height: 32),
         const Radius.circular(8),
       );
-      canvas.drawRRect(badgeRect, Paint()..color = const Color(0xCC1F140E));
+      canvas.drawRRect(badgeRect, Paint()..color = const Color(0xD91F140E));
       canvas.drawRRect(
         badgeRect,
         Paint()
-          ..color = const Color(0xFFFFB703)
+          ..color = borderColor
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.4,
+          ..strokeWidth = 1.6,
       );
-      _drawLabel(canvas, '${formatINR(pad.remaining)} ↑', pad.x, pad.y - 18, const Color(0xFFFFB703));
+      _drawLabel(canvas, '${formatINR(pad.remaining)} ↑', pad.x, pad.y - 24, borderColor);
+
+      // Progress bar fill inside badge
+      final barBg = RRect.fromRectAndRadius(
+        Rect.fromLTWH(pad.x - 44, pad.y - 12, 88, 5),
+        const Radius.circular(3),
+      );
+      canvas.drawRRect(barBg, Paint()..color = const Color(0x33FFFFFF));
+      if (pad.progress > 0.01) {
+        final barFill = RRect.fromRectAndRadius(
+          Rect.fromLTWH(pad.x - 44, pad.y - 12, 88 * pad.progress, 5),
+          const Radius.circular(3),
+        );
+        canvas.drawRRect(barFill, Paint()..color = borderColor);
+      }
     }
 
-    // Brew ring progress
     if (s.brewProgress > 0.01) {
       canvas.drawArc(
         Rect.fromCircle(center: const Offset(BharatFlameGame.brewX, BharatFlameGame.brewY), radius: 36),
@@ -661,7 +776,7 @@ class _FloatingWorldLabelsComponent extends Component {
         text: text,
         style: TextStyle(
           color: color,
-          fontSize: 11,
+          fontSize: 10.5,
           fontWeight: FontWeight.w800,
           shadows: const [Shadow(color: Colors.black87, blurRadius: 3)],
         ),
@@ -671,3 +786,4 @@ class _FloatingWorldLabelsComponent extends Component {
     tp.paint(canvas, Offset(x - tp.width / 2, y - tp.height / 2));
   }
 }
+

@@ -17,6 +17,8 @@ func _ready() -> void:
 	if get_child_count() > 0:
 		_active_zone_node = get_child(0) as Node3D
 	EventBus.zone_unlocked.connect(_on_zone_unlocked)
+	if GameManager.active_zone_id != active_zone_id and ZONE_SCENES.has(GameManager.active_zone_id):
+		call_deferred("load_zone", GameManager.active_zone_id)
 
 func load_zone(zone_id: String) -> void:
 	if not ZONE_SCENES.has(zone_id):

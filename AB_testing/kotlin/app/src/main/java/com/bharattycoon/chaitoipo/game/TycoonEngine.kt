@@ -36,26 +36,28 @@ class TycoonEngine(
     private var saveAccum = 0f
 
     // Layout landmarks in 3D world meters
-    val brewX = -1.8f
-    val brewZ = -2.2f
+    val brewX = -2.1f
+    val brewZ = -1.1f
     val counterX = 0.0f
-    val counterZ = 0.2f
-    val garageX = -4.6f
-    val garageZ = -3.0f
-    val worldHalfExtent = 7.2f
+    val counterZ = -0.8f
+    val garageX = -5.4f
+    val garageZ = 4.1f
+    val worldHalfExtent = 7.4f
+    private val playerRadius = 0.46f
 
     private val queueSlots = listOf(
-        Pair(0.0f, 2.2f),
-        Pair(0.0f, 3.6f),
-        Pair(0.0f, 5.0f),
-        Pair(1.5f, 5.4f)
+        Pair(0.0f, 1.4f),
+        Pair(0.0f, 2.8f),
+        Pair(0.0f, 4.2f),
+        Pair(0.0f, 5.6f)
     )
 
     init {
         for (z in BharatCatalog.zones) {
             val savedPads = BharatCatalog.createPadsForZone(z.id).map { pad ->
                 val unlocked = prefs.getBoolean("pad_${pad.id}", false)
-                pad.copy(unlocked = unlocked, paid = if (unlocked) pad.cost else 0.0)
+                val paidSaved = prefs.getFloat("pad_${pad.id}_paid", 0f).toDouble()
+                pad.copy(unlocked = unlocked, paid = if (unlocked) pad.cost else paidSaved.coerceIn(0.0, pad.cost))
             }
             padsByZone[z.id] = savedPads
         }
@@ -115,6 +117,7 @@ class TycoonEngine(
             putInt("login_day", s.loginDayClaimed)
             padsByZone.values.flatten().forEach { pad ->
                 putBoolean("pad_${pad.id}", pad.unlocked)
+                putFloat("pad_${pad.id}_paid", pad.paid.toFloat())
             }
             apply()
         }
@@ -126,8 +129,8 @@ class TycoonEngine(
         sound.playBgm(zone.bgmAsset)
         state = state.copy(screen = GameScreen.PLAYING, modal = ActiveModal.NONE)
         if (state.customers.isEmpty()) {
-            spawnCustomer(forceVip = false)
-            spawnCustomer(forceVip = false)
+            spawnCustomer(forceVip = false, instantSlot = true)
+            spawnCustomer(forceVip = false, instantSlot = true)
         }
     }
 
@@ -148,8 +151,8 @@ class TycoonEngine(
 
     fun openModal(modal: ActiveModal) {
         sound.playSfx("audio/sfx/sfx_ui_tap.ogg")
-        val stake = max(250.0, floor(state.rupees * 0.25))
-        state = state.copy(modal = modal, dealStake = stake, dealCursor = 0.5f, dealDirection = 1f)
+        val baseOffer = max(1500.0, BharatCatalog.zones[state.activeZoneId].baseOrderValue * 35.0)
+        state = state.copy(modal = modal, dealStake = baseOffer, dealCursor = 0.5f, dealDirection = 1f)
     }
 
     fun closeModal() {
@@ -189,8 +192,8 @@ class TycoonEngine(
         val cursor = state.dealCursor
         val dist = abs(cursor - 0.5f)
         val stake = state.dealStake
-        if (dist <= 0.14f) {
-            val payout = stake * 2.5
+        if (dist <= 0.12f) {
+            val payout = stake * 3.0
             sound.playSfx("audio/sfx/sfx_deal_success.ogg")
             state = state.copy(
                 rupees = state.rupees + payout,
@@ -199,9 +202,14 @@ class TycoonEngine(
             )
             addToast("Shark Deal Won! +${formatINR(payout)}")
         } else {
+            val consolation = stake * 0.5
             sound.playSfx("audio/sfx/sfx_deal_miss.ogg")
-            state = state.copy(modal = ActiveModal.NONE)
-            addToast("Investor Passed! Try again.", positive = false)
+            state = state.copy(
+                rupees = state.rupees + consolation,
+                lifetimeRevenue = state.lifetimeRevenue + consolation,
+                modal = ActiveModal.NONE
+            )
+            addToast("Partial Deal! +${formatINR(consolation)}", positive = false)
         }
         persistSave()
     }
@@ -210,14 +218,22 @@ class TycoonEngine(
         val nextIndex = state.loginDayClaimed
         if (nextIndex >= BharatCatalog.loginRewards.size) return
         val reward = BharatCatalog.loginRewards[nextIndex].second
+        val gemBonus = when (nextIndex) {
+            1 -> 30
+            2 -> 15
+            4 -> 75
+            5 -> 20
+            6 -> 100
+            else -> 0
+        }
         sound.playSfx("audio/sfx/sfx_cash_stack_big.ogg")
         state = state.copy(
             rupees = state.rupees + reward,
             lifetimeRevenue = state.lifetimeRevenue + reward,
-            gems = state.gems + 5,
+            gems = state.gems + gemBonus,
             loginDayClaimed = nextIndex + 1
         )
-        addToast("Day ${nextIndex + 1} Reward: +${formatINR(reward)}!")
+        addToast("Day ${nextIndex + 1} Reward Claimed!")
         persistSave()
     }
 
@@ -231,13 +247,13 @@ class TycoonEngine(
                 pads = padsByZone[zoneId] ?: emptyList(),
                 customers = emptyList(),
                 cashStacks = emptyList(),
-                playerX = 0f,
-                playerZ = 2.4f,
+                playerX = -0.2f,
+                playerZ = 1.8f,
                 carriedItems = 0,
                 modal = ActiveModal.NONE
             )
-            spawnCustomer(false)
-            spawnCustomer(false)
+            spawnCustomer(false, instantSlot = true)
+            spawnCustomer(false, instantSlot = true)
             recomputeIncomePerSec()
             return
         }
@@ -251,13 +267,13 @@ class TycoonEngine(
                 pads = padsByZone[zoneId] ?: emptyList(),
                 customers = emptyList(),
                 cashStacks = emptyList(),
-                playerX = 0f,
-                playerZ = 2.4f,
+                playerX = -0.2f,
+                playerZ = 1.8f,
                 carriedItems = 0,
                 modal = ActiveModal.NONE
             )
-            spawnCustomer(false)
-            spawnCustomer(false)
+            spawnCustomer(false, instantSlot = true)
+            spawnCustomer(false, instantSlot = true)
             addToast("Opened ${spec.name} (${spec.city})!")
             recomputeIncomePerSec()
             persistSave()
@@ -294,14 +310,14 @@ class TycoonEngine(
     }
 
     fun calculatePendingEquity(): Int {
-        return max(0, floor(sqrt(state.lifetimeRevenue / 25_000.0)).toInt() - state.founderEquity)
+        return BharatCatalog.calculatePendingIpoEquity(state.lifetimeRevenue)
     }
 
     fun launchIpoPrestige() {
         val gain = calculatePendingEquity()
         if (gain <= 0) {
             sound.playSfx("audio/sfx/sfx_ui_error.ogg")
-            addToast("Grow lifetime revenue past ₹25K for IPO!", positive = false)
+            addToast("Grow lifetime revenue past ₹50K for IPO!", positive = false)
             return
         }
         sound.playSfx("audio/sfx/sfx_ipo_bell_ring.ogg")
@@ -318,13 +334,13 @@ class TycoonEngine(
             customers = emptyList(),
             cashStacks = emptyList(),
             carriedItems = 0,
-            playerX = 0f,
-            playerZ = 2.4f,
+            playerX = -0.2f,
+            playerZ = 1.8f,
             modal = ActiveModal.NONE
         )
         sound.playBgm(BharatCatalog.zones[0].bgmAsset)
-        spawnCustomer(false)
-        addToast("IPO Bell Rung! +$gain Founder Equity!")
+        spawnCustomer(false, instantSlot = true)
+        addToast("IPO Bell Rung! +$gain% Founder Equity!")
         recomputeIncomePerSec()
         persistSave()
     }
@@ -339,15 +355,72 @@ class TycoonEngine(
             pads = padsByZone[0] ?: emptyList()
         )
         sound.playBgm(BharatCatalog.zones[0].bgmAsset)
-        spawnCustomer(false)
+        spawnCustomer(false, instantSlot = true)
         recomputeIncomePerSec()
         addToast("Fresh Tapri Started!")
+    }
+
+    private fun resolveObstacles(x: Float, z: Float, colliders: List<ColliderBox>): Pair<Float, Float> {
+        var px = x.coerceIn(-worldHalfExtent + playerRadius, worldHalfExtent - playerRadius)
+        var pz = z.coerceIn(-worldHalfExtent + playerRadius, 6.2f - playerRadius)
+        repeat(2) {
+            for (box in colliders) {
+                val cx = px.coerceIn(box.minX, box.maxX)
+                val cz = pz.coerceIn(box.minZ, box.maxZ)
+                val dx = px - cx
+                val dz = pz - cz
+                val distSq = dx * dx + dz * dz
+                if (distSq < playerRadius * playerRadius) {
+                    if (distSq > 1e-6f) {
+                        val dist = sqrt(distSq)
+                        val push = playerRadius - dist
+                        px += (dx / dist) * push
+                        pz += (dz / dist) * push
+                    } else {
+                        val leftPen = abs(px - box.minX)
+                        val rightPen = abs(box.maxX - px)
+                        val topPen = abs(pz - box.minZ)
+                        val botPen = abs(box.maxZ - pz)
+                        when (min(min(leftPen, rightPen), min(topPen, botPen))) {
+                            leftPen -> px = box.minX - playerRadius
+                            rightPen -> px = box.maxX + playerRadius
+                            topPen -> pz = box.minZ - playerRadius
+                            else -> pz = box.maxZ + playerRadius
+                        }
+                    }
+                }
+            }
+            px = px.coerceIn(-worldHalfExtent + playerRadius, worldHalfExtent - playerRadius)
+            pz = pz.coerceIn(-worldHalfExtent + playerRadius, 6.2f - playerRadius)
+        }
+        return Pair(px, pz)
+    }
+
+    private fun resolveCustomerOverlap(x: Float, z: Float, customers: List<CustomerAgent>): Pair<Float, Float> {
+        var px = x
+        var pz = z
+        val minDist = playerRadius + 0.35f
+        for (c in customers) {
+            if (c.leaving || c.isWalking) continue
+            val dx = px - c.x
+            val dz = pz - c.z
+            val dSq = dx * dx + dz * dz
+            if (dSq < minDist * minDist) {
+                if (dSq > 1e-5f) {
+                    val d = sqrt(dSq)
+                    px += (dx / d) * (minDist - d)
+                    pz += (dz / d) * (minDist - d)
+                } else {
+                    px += minDist
+                }
+            }
+        }
+        return Pair(px, pz)
     }
 
     fun tick(rawDt: Float) {
         val dt = rawDt.coerceIn(0.001f, 0.08f)
 
-        // Animate Deal slider even when modal is open
         if (state.modal == ActiveModal.DEAL) {
             var c = state.dealCursor + state.dealDirection * dt * 1.15f
             var d = state.dealDirection
@@ -362,6 +435,8 @@ class TycoonEngine(
         val zone = BharatCatalog.zones[state.activeZoneId]
         val vehicle = BharatCatalog.vehicles[state.equippedVehicleId]
         val pads = (padsByZone[state.activeZoneId] ?: emptyList()).toMutableList()
+        val colliders = BharatCatalog.collidersForZone(state.activeZoneId)
+
         val hasEquipment = pads.any { it.category == PadCategory.EQUIPMENT && it.unlocked }
         val hasSeating = pads.any { it.category == PadCategory.SEATING && it.unlocked }
         val hasChaiMaster = pads.any { it.category == PadCategory.STAFF_CHAI_MASTER && it.unlocked }
@@ -369,10 +444,10 @@ class TycoonEngine(
         val hasDelivery = pads.any { it.category == PadCategory.STAFF_DELIVERY && it.unlocked }
         val hasManager = pads.any { it.category == PadCategory.STAFF_MANAGER && it.unlocked }
 
-        val carryCap = if (hasEquipment) 6 else 4
-        val moveSpeed = (4.6f + vehicle.speedBonus) * (if (state.speedBoostTimer > 0f) 1.45f else 1f)
+        val carryCap = if (hasEquipment) 8 else 6
+        val moveSpeed = (4.8f + vehicle.speedBonus) * (if (state.speedBoostTimer > 0f) 1.45f else 1f)
 
-        // 1. Move founder with floating joystick
+        // 1. Move founder with floating joystick + AABB obstacle & customer collision resolution
         var px = state.playerX
         var pz = state.playerZ
         var yaw = state.playerYawDeg
@@ -381,8 +456,13 @@ class TycoonEngine(
         if (isMoving) {
             val nx = joyX / max(1f, mag)
             val nz = joyY / max(1f, mag)
-            px = (px + nx * moveSpeed * dt).coerceIn(-worldHalfExtent, worldHalfExtent)
-            pz = (pz + nz * moveSpeed * dt).coerceIn(-worldHalfExtent, worldHalfExtent)
+            val candX = px + nx * moveSpeed * dt
+            val candZ = pz + nz * moveSpeed * dt
+            val obsSolved = resolveObstacles(candX, candZ, colliders)
+            val npcSolved = resolveCustomerOverlap(obsSolved.first, obsSolved.second, state.customers)
+            val finalSolved = resolveObstacles(npcSolved.first, npcSolved.second, colliders)
+            px = finalSolved.first
+            pz = finalSolved.second
             yaw = Math.toDegrees(atan2(nx.toDouble(), nz.toDouble())).toFloat()
         }
 
@@ -390,8 +470,8 @@ class TycoonEngine(
         var carried = state.carriedItems
         var brewProg = state.brewProgress
         val distBrew = hypot(px - brewX, pz - brewZ)
-        if (distBrew < 1.9f && carried < carryCap) {
-            val brewRate = if (hasEquipment) 1.55f else 1.0f
+        if (distBrew < 1.95f && carried < carryCap) {
+            val brewRate = if (hasEquipment) 1.6f else 1.1f
             brewProg += dt * brewRate
             if (brewProg >= 1f) {
                 brewProg = 0f
@@ -437,20 +517,20 @@ class TycoonEngine(
                         riskType = RiskEventType.INVESTOR_VAN
                         riskTimer = 18f
                         sound.playSfx("audio/sfx/sfx_investor_van.ogg")
-                        addToast("Investor Van Outside! Tap Deal for 2.5x!")
+                        addToast("Investor Van Outside! Tap Deal for 3x!")
                     }
                 }
             }
         }
 
         // 4. Customer queue spawn & movement
-        var customers = state.customers.toMutableList()
-        var cashStacks = state.cashStacks.toMutableList()
+        val customers = state.customers.toMutableList()
+        val cashStacks = state.cashStacks.toMutableList()
         var servedCount = state.customersServed
         var rupees = state.rupees
         var lifetime = state.lifetimeRevenue
 
-        val spawnInterval = if (riskType == RiskEventType.FESTIVAL_SURGE) 2.2f else 4.0f
+        val spawnInterval = if (riskType == RiskEventType.FESTIVAL_SURGE) 1.8f else 3.4f
         customerSpawnAccum += dt
         if (customerSpawnAccum >= spawnInterval && customers.count { !it.leaving } < queueSlots.size) {
             customerSpawnAccum = 0f
@@ -464,10 +544,10 @@ class TycoonEngine(
                         slotIndex = freeSlot,
                         isVip = false,
                         x = -6.8f,
-                        z = 6.4f,
+                        z = 6.0f,
                         targetX = 0.0f,
-                        targetZ = 6.4f,
-                        waypoints = listOf(Pair(0.0f, 6.4f), Pair(tx, tz)),
+                        targetZ = 6.0f,
+                        waypoints = listOf(Pair(0.0f, 6.0f), Pair(tx, tz)),
                         yawDeg = 90f,
                         isWalking = true,
                         patience = 36f,
@@ -485,7 +565,6 @@ class TycoonEngine(
             festivalActive = riskType == RiskEventType.FESTIVAL_SURGE
         )
 
-        // Serve front customer if player is near counter with carried chai
         val distCounter = hypot(px - counterX, pz - counterZ)
         val updatedCustomers = mutableListOf<CustomerAgent>()
         var servedThisFrame = false
@@ -502,7 +581,7 @@ class TycoonEngine(
             var walkingNow = false
             var nextPhase = c.walkPhase
             if (d > 0.14f) {
-                val step = min(d, 2.8f * dt)
+                val step = min(d, 3.0f * dt)
                 nx += (dx / d) * step
                 nz += (dz / d) * step
                 nextYaw = Math.toDegrees(atan2(dx.toDouble(), dz.toDouble())).toFloat()
@@ -547,8 +626,8 @@ class TycoonEngine(
                 updatedCustomers.add(
                     c.copy(
                         x = nx, z = nz, served = true, leaving = true,
-                        targetX = 7.9f, targetZ = 6.4f,
-                        waypoints = listOf(Pair(2.6f, 6.4f), Pair(7.9f, 6.4f)),
+                        targetX = 7.9f, targetZ = 6.0f,
+                        waypoints = listOf(Pair(2.6f, 6.0f), Pair(7.9f, 6.0f)),
                         isWalking = true, walkPhase = nextPhase
                     )
                 )
@@ -559,8 +638,8 @@ class TycoonEngine(
                     updatedCustomers.add(
                         c.copy(
                             x = nx, z = nz, leaving = true,
-                            targetX = 7.9f, targetZ = 6.4f,
-                            waypoints = listOf(Pair(2.6f, 6.4f), Pair(7.9f, 6.4f)),
+                            targetX = 7.9f, targetZ = 6.0f,
+                            waypoints = listOf(Pair(2.6f, 6.0f), Pair(7.9f, 6.0f)),
                             isWalking = true, walkPhase = nextPhase
                         )
                     )
@@ -590,7 +669,7 @@ class TycoonEngine(
         // 5. Hired Chai Master auto-serves front customer
         if (hasChaiMaster) {
             autoServeAccum += dt
-            if (autoServeAccum >= 2.6f) {
+            if (autoServeAccum >= 2.2f) {
                 val frontIdx = finalCustomers.indexOfFirst { !it.leaving && it.slotIndex == 0 }
                 if (frontIdx >= 0) {
                     autoServeAccum = 0f
@@ -610,8 +689,8 @@ class TycoonEngine(
                         served = true,
                         leaving = true,
                         targetX = 7.9f,
-                        targetZ = 6.4f,
-                        waypoints = listOf(Pair(2.6f, 6.4f), Pair(7.9f, 6.4f)),
+                        targetZ = 6.0f,
+                        waypoints = listOf(Pair(2.6f, 6.0f), Pair(7.9f, 6.0f)),
                         isWalking = true
                     )
                 }
@@ -638,24 +717,27 @@ class TycoonEngine(
             )
         }
 
-        // 7. Passive income from Delivery Rider + Manager
-        val passivePerSec = computePassiveIncome(zone, hasDelivery, hasManager, orderMultiplier)
+        // 7. Passive income summed cleanly across all unlocked empire pads * global multiplier
+        val basePassivePerSec = computeBasePassiveIncome()
+        val passivePerSec = basePassivePerSec * orderMultiplier
         passiveAccum += dt
-        if (passiveAccum >= 1.0f && passivePerSec > 0.0) {
+        if (passiveAccum >= 0.5f && passivePerSec > 0.0) {
             val earned = passivePerSec * passiveAccum
             passiveAccum = 0f
             rupees += earned
             lifetime += earned
         }
 
-        // 8. Glowing Floor Pad ₹ Drain on Founder Stand
+        // 8. Glowing Floor Pad ₹ Drain on Founder Stand (supports partial paid persistence, Next Zone gate, & IPO Bell!)
         var padsChanged = false
+        var switchZoneTo: Int? = null
+        var openIpoModalNow = false
         for (i in pads.indices) {
             val pad = pads[i]
             if (pad.unlocked) continue
             val dPad = hypot(px - pad.x, pz - pad.z)
-            if (dPad < 1.65f && rupees > 0.0) {
-                val drainRate = max(pad.cost * 0.85, 220.0)
+            if (dPad < 1.75f && rupees > 0.0) {
+                val drainRate = max(pad.cost * 0.9, 180.0)
                 val stepPay = min(min(rupees, pad.remaining), drainRate * dt)
                 if (stepPay > 0.0) {
                     rupees -= stepPay
@@ -668,9 +750,17 @@ class TycoonEngine(
                     if (newPaid >= pad.cost - 0.5) {
                         pads[i] = pad.copy(paid = pad.cost, unlocked = true)
                         padsChanged = true
-                        val isStaff = pad.category.name.startsWith("STAFF_")
-                        sound.playSfx(if (isStaff) "audio/sfx/sfx_hire_staff.ogg" else "audio/sfx/sfx_pad_unlock_pop.ogg")
-                        addToast("Unlocked: ${pad.label}!")
+                        if (pad.category == PadCategory.NEXT_ZONE) {
+                            sound.playSfx("audio/sfx/sfx_zone_unlock_fanfare.ogg")
+                            switchZoneTo = (state.activeZoneId + 1).coerceAtMost(BharatCatalog.zones.lastIndex)
+                        } else if (pad.category == PadCategory.IPO_BELL) {
+                            sound.playSfx("audio/sfx/sfx_ipo_bell_ring.ogg")
+                            openIpoModalNow = true
+                        } else {
+                            val isStaff = pad.category.name.startsWith("STAFF_")
+                            sound.playSfx(if (isStaff) "audio/sfx/sfx_hire_staff.ogg" else "audio/sfx/sfx_pad_unlock_pop.ogg")
+                            addToast("Unlocked: ${pad.label}!")
+                        }
                     } else {
                         pads[i] = pad.copy(paid = newPaid)
                         padsChanged = true
@@ -683,12 +773,11 @@ class TycoonEngine(
             persistSave()
         }
 
-        // 9. Update floating toasts
         val nextToasts = state.toasts
             .map { it.copy(ttl = it.ttl - dt) }
             .filter { it.ttl > 0f }
 
-        val incomeSec = passivePerSec + (if (hasChaiMaster) (zone.baseOrderValue * orderMultiplier / 2.6) else 0.0)
+        val incomeSec = passivePerSec + (if (hasChaiMaster) (zone.baseOrderValue * orderMultiplier / 2.2) else 0.0)
 
         state = state.copy(
             rupees = rupees,
@@ -712,6 +801,14 @@ class TycoonEngine(
             toasts = nextToasts
         )
 
+        if (switchZoneTo != null) {
+            val nextSpec = BharatCatalog.zones[switchZoneTo]
+            state = state.copy(unlockedZoneIds = state.unlockedZoneIds + switchZoneTo)
+            selectOrUnlockZone(nextSpec.id)
+        } else if (openIpoModalNow) {
+            openModal(ActiveModal.IPO)
+        }
+
         saveAccum += dt
         if (saveAccum >= 10f) {
             saveAccum = 0f
@@ -728,10 +825,10 @@ class TycoonEngine(
             slotIndex = freeSlot,
             isVip = forceVip,
             x = if (instantSlot) tx else -6.8f,
-            z = if (instantSlot) tz else 6.4f,
+            z = if (instantSlot) tz else 6.0f,
             targetX = tx,
             targetZ = tz,
-            waypoints = if (instantSlot) listOf(Pair(tx, tz)) else listOf(Pair(0.0f, 6.4f), Pair(tx, tz)),
+            waypoints = if (instantSlot) listOf(Pair(tx, tz)) else listOf(Pair(0.0f, 6.0f), Pair(tx, tz)),
             yawDeg = if (instantSlot) 180f else 90f,
             isWalking = !instantSlot,
             patience = if (forceVip) 26f else 36f,
@@ -747,25 +844,17 @@ class TycoonEngine(
         boost2xActive: Boolean,
         festivalActive: Boolean
     ): Double {
-        val equityMult = 1.0 + state.founderEquity * 0.25
-        val seatingMult = if (hasSeating) 1.35 else 1.0
-        val managerMult = if (hasManager) 1.50 else 1.0
-        val vehMult = 1.0 + vehicle.multiplierBonus
+        val equityMult = 1.0 + state.founderEquity * 0.15
+        val seatingMult = if (hasSeating) 1.25 else 1.0
+        val managerMult = if (hasManager) 1.35 else 1.0
+        val vehMult = 1.0 + BharatCatalog.vehicles.filter { it.id <= state.equippedVehicleId }.sumOf { it.multiplierBonus }
         val boostMult = if (boost2xActive) 2.0 else 1.0
-        val festMult = if (festivalActive) 1.5 else 1.0
+        val festMult = if (festivalActive) 2.0 else 1.0
         return equityMult * seatingMult * managerMult * vehMult * boostMult * festMult
     }
 
-    private fun computePassiveIncome(
-        zone: ZoneSpec,
-        hasDelivery: Boolean,
-        hasManager: Boolean,
-        mult: Double
-    ): Double {
-        var base = 0.0
-        if (hasDelivery) base += zone.baseOrderValue * 0.45
-        if (hasManager) base += zone.baseOrderValue * 0.85
-        return base * mult
+    private fun computeBasePassiveIncome(): Double {
+        return padsByZone.values.flatten().filter { it.unlocked }.sumOf { it.passiveBonus }
     }
 
     private fun recomputeIncomePerSec() {
@@ -774,11 +863,10 @@ class TycoonEngine(
         val pads = padsByZone[state.activeZoneId] ?: emptyList()
         val hasSeating = pads.any { it.category == PadCategory.SEATING && it.unlocked }
         val hasChaiMaster = pads.any { it.category == PadCategory.STAFF_CHAI_MASTER && it.unlocked }
-        val hasDelivery = pads.any { it.category == PadCategory.STAFF_DELIVERY && it.unlocked }
         val hasManager = pads.any { it.category == PadCategory.STAFF_MANAGER && it.unlocked }
         val mult = totalMultiplier(vehicle, hasSeating, hasManager, state.boost2xTimer > 0f, state.riskEvent == RiskEventType.FESTIVAL_SURGE)
-        val passive = computePassiveIncome(zone, hasDelivery, hasManager, mult)
-        val autoChai = if (hasChaiMaster) (zone.baseOrderValue * mult / 2.6) else 0.0
+        val passive = computeBasePassiveIncome() * mult
+        val autoChai = if (hasChaiMaster) (zone.baseOrderValue * mult / 2.2) else 0.0
         state = state.copy(incomePerSec = passive + autoChai)
     }
 

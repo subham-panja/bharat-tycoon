@@ -2,6 +2,8 @@ package com.bharattycoon.chaitoipo.model
 
 import kotlin.math.abs
 import kotlin.math.floor
+import kotlin.math.max
+import kotlin.math.sqrt
 
 enum class GameScreen {
     HOME,
@@ -31,8 +33,18 @@ enum class PadCategory {
     STAFF_CHAI_MASTER,
     STAFF_CASHIER,
     STAFF_DELIVERY,
-    STAFF_MANAGER
+    STAFF_MANAGER,
+    NEXT_ZONE,
+    IPO_BELL
 }
+
+data class ColliderBox(
+    val id: String,
+    val minX: Float,
+    val maxX: Float,
+    val minZ: Float,
+    val maxZ: Float
+)
 
 data class ZoneSpec(
     val id: Int,
@@ -70,6 +82,7 @@ data class FloorPadState(
     val unlocked: Boolean = false,
     val x: Float,
     val z: Float,
+    val passiveBonus: Double,
     val modelAsset: String
 ) {
     val remaining: Double get() = (cost - paid).coerceAtLeast(0.0)
@@ -125,7 +138,7 @@ data class GameSnapshot(
     val playerYawDeg: Float = 180f,
     val playerMoving: Boolean = false,
     val carriedItems: Int = 0,
-    val carryCapacity: Int = 4,
+    val carryCapacity: Int = 6,
     val brewProgress: Float = 0f,
     val customersServed: Int = 0,
     val incomePerSec: Double = 0.0,
@@ -138,7 +151,7 @@ data class GameSnapshot(
     val loginDayClaimed: Int = 0,
     val dealCursor: Float = 0.5f,
     val dealDirection: Float = 1f,
-    val dealStake: Double = 500.0,
+    val dealStake: Double = 1500.0,
     val pads: List<FloorPadState> = emptyList(),
     val customers: List<CustomerAgent> = emptyList(),
     val cashStacks: List<CashStackNode> = emptyList(),
@@ -149,14 +162,14 @@ object BharatCatalog {
     val zones: List<ZoneSpec> = listOf(
         ZoneSpec(
             id = 0,
-            name = "Chai Tapri",
+            name = "Roadside Chai Tapri",
             city = "Mumbai",
-            productName = "Masala Chai",
+            productName = "Cutting Chai",
             unlockCost = 0.0,
-            baseOrderValue = 65.0,
+            baseOrderValue = 35.0,
             bgmAsset = "audio/bgm/bgm_stage1_tapri.ogg",
-            groundColorHex = 0xFFE3C499,
-            accentColorHex = 0xFFFF6B00,
+            groundColorHex = 0xFFE3BF94,
+            accentColorHex = 0xFFFF7A1A,
             heroModel = "models/zones/tapri/bamboo_canopy.glb",
             brewModel = "models/zones/tapri/brass_samovar_kettle.glb",
             counterModel = "models/zones/tapri/clay_kulhad_stack.glb",
@@ -165,14 +178,14 @@ object BharatCatalog {
         ),
         ZoneSpec(
             id = 1,
-            name = "Kirana Supermart",
+            name = "Bazaar Kirana Store",
             city = "Jaipur",
-            productName = "Ration Basket",
-            unlockCost = 4500.0,
-            baseOrderValue = 220.0,
+            productName = "Masala Pack",
+            unlockCost = 5_000.0,
+            baseOrderValue = 180.0,
             bgmAsset = "audio/bgm/bgm_stage2_kirana.ogg",
-            groundColorHex = 0xFFEAD2AE,
-            accentColorHex = 0xFF138808,
+            groundColorHex = 0xFFEAD4AE,
+            accentColorHex = 0xFF0E7490,
             heroModel = "models/zones/kirana/kirana_counter.glb",
             brewModel = "models/zones/kirana/spice_shelf.glb",
             counterModel = "models/zones/kirana/brass_scale.glb",
@@ -181,14 +194,14 @@ object BharatCatalog {
         ),
         ZoneSpec(
             id = 2,
-            name = "Surat Textile Hub",
+            name = "Surat Textile & Silk Hub",
             city = "Surat",
-            productName = "Silk Saree Bale",
-            unlockCost = 28000.0,
-            baseOrderValue = 950.0,
+            productName = "Silk Roll",
+            unlockCost = 75_000.0,
+            baseOrderValue = 1_450.0,
             bgmAsset = "audio/bgm/bgm_stage3_surat.ogg",
-            groundColorHex = 0xFFE8D5BA,
-            accentColorHex = 0xFFD4380D,
+            groundColorHex = 0xFFEDD4B2,
+            accentColorHex = 0xFFB81D68,
             heroModel = "models/zones/surat/textile_arch.glb",
             brewModel = "models/zones/surat/jacquard_loom.glb",
             counterModel = "models/zones/surat/silk_rolls.glb",
@@ -199,12 +212,12 @@ object BharatCatalog {
             id = 3,
             name = "Bengaluru Tech Park",
             city = "Bengaluru",
-            productName = "Cloud SaaS Pod",
-            unlockCost = 140000.0,
-            baseOrderValue = 4200.0,
+            productName = "Cloud Pitch",
+            unlockCost = 1_500_000.0,
+            baseOrderValue = 18_000.0,
             bgmAsset = "audio/bgm/bgm_stage4_bengaluru.ogg",
-            groundColorHex = 0xFFDCE4EC,
-            accentColorHex = 0xFF0052CC,
+            groundColorHex = 0xFFD0E2E5,
+            accentColorHex = 0xFF0284C7,
             heroModel = "models/zones/bengaluru/tech_tower_facade.glb",
             brewModel = "models/zones/bengaluru/server_rack.glb",
             counterModel = "models/zones/bengaluru/coffee_kiosk.glb",
@@ -213,14 +226,14 @@ object BharatCatalog {
         ),
         ZoneSpec(
             id = 4,
-            name = "Dalal Street IPO",
+            name = "Dalal Street IPO Plaza",
             city = "Mumbai",
-            productName = "Blue-Chip Share",
-            unlockCost = 650000.0,
-            baseOrderValue = 18000.0,
-            bgmAsset = "audio/bgm/bgm_festival_surge.ogg",
-            groundColorHex = 0xFFEDE1C8,
-            accentColorHex = 0xFFD99B00,
+            productName = "IPO Share",
+            unlockCost = 100_000_000.0,
+            baseOrderValue = 120_000.0,
+            bgmAsset = "audio/bgm/bgm_stage4_bengaluru.ogg",
+            groundColorHex = 0xFFE7DFD0,
+            accentColorHex = 0xFFEAB308,
             heroModel = "models/zones/ipo/ipo_rotunda.glb",
             brewModel = "models/zones/ipo/ipo_bell.glb",
             counterModel = "models/zones/ipo/led_ticker.glb",
@@ -230,88 +243,100 @@ object BharatCatalog {
     )
 
     val vehicles: List<VehicleSpec> = listOf(
-        VehicleSpec(0, "Atlas Cycle", 0.0, 0.0f, 0.0, "models/vehicles/garage_01_cycle.glb", "audio/sfx/sfx_veh_cycle_bell.ogg"),
-        VehicleSpec(1, "Bajaj Auto-Rickshaw", 2500.0, 0.7f, 0.15, "models/vehicles/garage_02_auto_rickshaw.glb", "audio/sfx/sfx_veh_auto_horn.ogg"),
-        VehicleSpec(2, "Royal Bullet 350", 18000.0, 1.3f, 0.35, "models/vehicles/garage_03_bullet_bike.glb", "audio/sfx/sfx_veh_bullet_rev.ogg"),
-        VehicleSpec(3, "Executive SUV", 120000.0, 1.9f, 0.75, "models/vehicles/garage_04_executive_suv.glb", "audio/sfx/sfx_veh_suv_lock.ogg"),
-        VehicleSpec(4, "Corporate Chopper", 750000.0, 2.6f, 1.50, "models/vehicles/garage_05_helicopter.glb", "audio/sfx/sfx_veh_heli_blades.ogg")
+        VehicleSpec(0, "Hero Cycle", 1_500.0, 0.3f, 0.05, "models/vehicles/garage_01_cycle.glb", "audio/sfx/sfx_veh_cycle_bell.ogg"),
+        VehicleSpec(1, "Auto-Rickshaw", 7_500.0, 0.7f, 0.12, "models/vehicles/garage_02_auto_rickshaw.glb", "audio/sfx/sfx_veh_auto_horn.ogg"),
+        VehicleSpec(2, "Royal Bullet Bike", 25_000.0, 1.3f, 0.25, "models/vehicles/garage_03_bullet_bike.glb", "audio/sfx/sfx_veh_bullet_rev.ogg"),
+        VehicleSpec(3, "Executive SUV", 100_000.0, 1.9f, 0.50, "models/vehicles/garage_04_executive_suv.glb", "audio/sfx/sfx_veh_suv_lock.ogg"),
+        VehicleSpec(4, "Tycoon Helicopter", 500_000.0, 2.6f, 1.25, "models/vehicles/garage_05_helicopter.glb", "audio/sfx/sfx_veh_heli_blades.ogg")
     )
 
     val loginRewards: List<Pair<String, Double>> = listOf(
-        "Day 1" to 500.0,
-        "Day 2" to 1200.0,
-        "Day 3" to 3000.0,
-        "Day 4" to 6500.0,
-        "Day 5" to 15000.0,
-        "Day 6" to 40000.0,
-        "Day 7" to 100000.0
+        "Day 1" to 5_000.0,
+        "Day 2" to 0.0,
+        "Day 3" to 12_000.0,
+        "Day 4" to 25_000.0,
+        "Day 5" to 0.0,
+        "Day 6" to 60_000.0,
+        "Day 7" to 150_000.0
     )
 
     fun createPadsForZone(zoneId: Int): List<FloorPadState> {
-        val scale = when (zoneId) {
-            0 -> 1.0
-            1 -> 7.0
-            2 -> 38.0
-            3 -> 180.0
-            else -> 800.0
-        }
-        val zone = zones[zoneId.coerceIn(0, zones.lastIndex)]
-        return listOf(
-            FloorPadState(
-                id = "z${zoneId}_seating",
-                label = "Stools & Decor",
-                category = PadCategory.SEATING,
-                cost = floor(220.0 * scale),
-                x = -4.2f,
-                z = 2.6f,
-                modelAsset = zone.decorModelA
-            ),
-            FloorPadState(
-                id = "z${zoneId}_equipment",
-                label = "Upgrade Kettle",
-                category = PadCategory.EQUIPMENT,
-                cost = floor(380.0 * scale),
-                x = -4.2f,
-                z = -1.8f,
-                modelAsset = zone.decorModelB
-            ),
-            FloorPadState(
-                id = "z${zoneId}_chai_master",
-                label = "Hire Chai Master",
-                category = PadCategory.STAFF_CHAI_MASTER,
-                cost = floor(650.0 * scale),
-                x = 4.2f,
-                z = -2.2f,
-                modelAsset = "models/characters/staff_chai_master.glb"
-            ),
-            FloorPadState(
-                id = "z${zoneId}_cashier",
-                label = "Hire Cashier",
-                category = PadCategory.STAFF_CASHIER,
-                cost = floor(1100.0 * scale),
-                x = 4.2f,
-                z = 0.6f,
-                modelAsset = "models/characters/staff_cashier.glb"
-            ),
-            FloorPadState(
-                id = "z${zoneId}_delivery",
-                label = "Hire Delivery Rider",
-                category = PadCategory.STAFF_DELIVERY,
-                cost = floor(1850.0 * scale),
-                x = 4.2f,
-                z = 3.2f,
-                modelAsset = "models/characters/staff_delivery_rider.glb"
-            ),
-            FloorPadState(
-                id = "z${zoneId}_manager",
-                label = "Hire Manager",
-                category = PadCategory.STAFF_MANAGER,
-                cost = floor(3200.0 * scale),
-                x = 0.0f,
-                z = -4.6f,
-                modelAsset = "models/characters/staff_manager.glb"
+        return when (zoneId) {
+            0 -> listOf(
+                FloorPadState("tapri_kettle_2", "Brass Boiler Lv.2", PadCategory.EQUIPMENT, 250.0, x = -4.2f, z = -0.4f, passiveBonus = 18.0, modelAsset = "models/zones/tapri/brass_samovar_kettle.glb"),
+                FloorPadState("tapri_seating_stools", "Plastic Stools & Parle-G", PadCategory.SEATING, 450.0, x = -4.2f, z = 2.1f, passiveBonus = 32.0, modelAsset = "models/zones/tapri/plastic_stool.glb"),
+                FloorPadState("tapri_staff_master", "Hire Chai Master", PadCategory.STAFF_CHAI_MASTER, 600.0, x = 4.2f, z = -0.4f, passiveBonus = 45.0, modelAsset = "models/characters/staff_chai_master.glb"),
+                FloorPadState("tapri_bun_maska", "Bun Maska & Cashier", PadCategory.STAFF_CASHIER, 1_800.0, x = 4.2f, z = 2.0f, passiveBonus = 110.0, modelAsset = "models/characters/staff_cashier.glb"),
+                FloorPadState("tapri_delivery_rider", "Delivery Rider", PadCategory.STAFF_DELIVERY, 2_800.0, x = 4.2f, z = 4.3f, passiveBonus = 160.0, modelAsset = "models/characters/staff_delivery_rider.glb"),
+                FloorPadState("tapri_zone_gate", "Unlock Kirana Store", PadCategory.NEXT_ZONE, 5_000.0, x = -2.2f, z = 5.2f, passiveBonus = 0.0, modelAsset = "models/props/floor_upgrade_pad.glb")
             )
-        )
+            1 -> listOf(
+                FloorPadState("kirana_spice_aisle", "Masala & Dal Aisle", PadCategory.EQUIPMENT, 6_000.0, x = -4.2f, z = -0.4f, passiveBonus = 180.0, modelAsset = "models/zones/kirana/spice_shelf.glb"),
+                FloorPadState("kirana_staff_cashier", "Hire Kirana Cashier", PadCategory.STAFF_CASHIER, 12_000.0, x = 4.2f, z = -0.4f, passiveBonus = 420.0, modelAsset = "models/characters/staff_cashier.glb"),
+                FloorPadState("kirana_delivery_scooter", "10-Min Scooter Bay", PadCategory.STAFF_DELIVERY, 24_000.0, x = 4.2f, z = 2.1f, passiveBonus = 950.0, modelAsset = "models/characters/staff_delivery_rider.glb"),
+                FloorPadState("kirana_cold_fridge", "Lassi & Cold Cooler", PadCategory.SEATING, 42_000.0, x = -4.2f, z = 2.1f, passiveBonus = 1_600.0, modelAsset = "models/zones/kirana/rice_dal_sacks.glb"),
+                FloorPadState("kirana_zone_gate", "Unlock Surat Textile", PadCategory.NEXT_ZONE, 75_000.0, x = -2.2f, z = 5.2f, passiveBonus = 0.0, modelAsset = "models/props/floor_upgrade_pad.glb")
+            )
+            2 -> listOf(
+                FloorPadState("surat_jacquard_loom", "Jacquard Power Loom", PadCategory.EQUIPMENT, 95_000.0, x = -4.2f, z = -0.4f, passiveBonus = 2_800.0, modelAsset = "models/zones/surat/jacquard_loom.glb"),
+                FloorPadState("surat_export_dock", "Wholesale Export Dock", PadCategory.STAFF_DELIVERY, 220_000.0, x = 4.2f, z = 2.1f, passiveBonus = 7_200.0, modelAsset = "models/characters/staff_delivery_rider.glb"),
+                FloorPadState("surat_floor_manager", "Hire Floor Manager", PadCategory.STAFF_MANAGER, 450_000.0, x = 4.2f, z = -0.4f, passiveBonus = 16_500.0, modelAsset = "models/characters/staff_manager.glb"),
+                FloorPadState("surat_bridal_salon", "Royal Banarasi Showroom", PadCategory.SEATING, 900_000.0, x = -4.2f, z = 2.1f, passiveBonus = 34_000.0, modelAsset = "models/zones/surat/silk_rolls.glb"),
+                FloorPadState("surat_zone_gate", "Unlock Bengaluru Tech", PadCategory.NEXT_ZONE, 1_500_000.0, x = -2.2f, z = 5.2f, passiveBonus = 0.0, modelAsset = "models/props/floor_upgrade_pad.glb")
+            )
+            3 -> listOf(
+                FloorPadState("blr_server_rack", "Cloud Server Cluster", PadCategory.EQUIPMENT, 1_800_000.0, x = -4.2f, z = -0.4f, passiveBonus = 48_000.0, modelAsset = "models/zones/bengaluru/server_rack.glb"),
+                FloorPadState("blr_hire_cto", "Hire Principal CTO", PadCategory.STAFF_MANAGER, 4_500_000.0, x = 4.2f, z = -0.4f, passiveBonus = 135_000.0, modelAsset = "models/characters/staff_manager.glb"),
+                FloorPadState("blr_helipad_unlock", "Rooftop Helipad & Prep", PadCategory.STAFF_DELIVERY, 10_000_000.0, x = 4.2f, z = 2.1f, passiveBonus = 350_000.0, modelAsset = "models/characters/staff_delivery_rider.glb"),
+                FloorPadState("blr_global_hq", "Global FinTech Wing", PadCategory.STAFF_CASHIER, 40_000_000.0, x = -4.2f, z = 2.1f, passiveBonus = 1_200_000.0, modelAsset = "models/characters/staff_cashier.glb"),
+                FloorPadState("blr_ipo_gate", "Enter Dalal Street IPO", PadCategory.NEXT_ZONE, 100_000_000.0, x = -2.2f, z = 5.2f, passiveBonus = 0.0, modelAsset = "models/props/floor_upgrade_pad.glb")
+            )
+            else -> listOf(
+                FloorPadState("ipo_ticker_upgrade", "Stock Exchange Ticker", PadCategory.EQUIPMENT, 25_000_000.0, x = -4.2f, z = -0.4f, passiveBonus = 1_800_000.0, modelAsset = "models/zones/ipo/led_ticker.glb"),
+                FloorPadState("ipo_bull_plaza", "Bull Plaza & Red Carpet", PadCategory.SEATING, 50_000_000.0, x = -4.2f, z = 2.1f, passiveBonus = 3_500_000.0, modelAsset = "models/zones/ipo/bull_statue.glb"),
+                FloorPadState("ipo_hire_director", "Hire Managing Director", PadCategory.STAFF_MANAGER, 80_000_000.0, x = 4.2f, z = -0.4f, passiveBonus = 6_500_000.0, modelAsset = "models/characters/staff_manager.glb"),
+                FloorPadState("ipo_bell_launch", "Ring IPO Bell!", PadCategory.IPO_BELL, 10_000_000.0, x = -2.2f, z = 3.2f, passiveBonus = 0.0, modelAsset = "models/zones/ipo/ipo_bell.glb")
+            )
+        }
+    }
+
+    fun collidersForZone(zoneId: Int): List<ColliderBox> {
+        val garage = ColliderBox("garage_bay", -6.5f, -4.4f, 3.0f, 5.2f)
+        return when (zoneId) {
+            0 -> listOf(
+                garage,
+                ColliderBox("tapri_counter", -2.9f, 2.7f, -4.2f, -2.0f),
+                ColliderBox("tapri_stool_l", -3.4f, -2.6f, 0.2f, 1.0f)
+            )
+            1 -> listOf(
+                garage,
+                ColliderBox("kirana_counter", -3.4f, 3.4f, -5.6f, -2.0f),
+                ColliderBox("kirana_scooter", 5.2f, 6.8f, 3.1f, 4.9f)
+            )
+            2 -> listOf(
+                garage,
+                ColliderBox("surat_arch", -5.8f, 5.8f, -6.2f, -3.6f),
+                ColliderBox("surat_loom", -3.2f, -1.5f, -3.3f, -1.8f),
+                ColliderBox("surat_rolls", 1.8f, 3.4f, -3.3f, -1.8f)
+            )
+            3 -> listOf(
+                garage,
+                ColliderBox("blr_tower", -6.0f, 6.0f, -6.4f, -3.6f),
+                ColliderBox("blr_server", -3.2f, -1.5f, -3.3f, -1.8f),
+                ColliderBox("blr_kiosk", 1.8f, 3.4f, -3.3f, -1.8f)
+            )
+            else -> listOf(
+                garage,
+                ColliderBox("ipo_rotunda", -6.2f, 6.2f, -6.4f, -3.6f),
+                ColliderBox("ipo_bell_dais", -1.1f, 1.1f, -3.3f, -1.8f),
+                ColliderBox("ipo_bull", -6.4f, -4.8f, 0.2f, 1.9f)
+            )
+        }
+    }
+
+    fun calculatePendingIpoEquity(lifetimeRevenue: Double): Int {
+        if (lifetimeRevenue < 50_000.0) return 0
+        return max(5, floor(sqrt(lifetimeRevenue / 25_000.0) * 5.0).toInt())
     }
 }
 

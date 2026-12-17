@@ -259,7 +259,7 @@ private fun GameplayHudOverlay(engine: TycoonEngine, s: GameSnapshot) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     CreamStatPill(
                         icon = "ui/icons/icon_rupee_coin.png",
                         value = formatINR(s.rupees),
@@ -276,8 +276,15 @@ private fun GameplayHudOverlay(engine: TycoonEngine, s: GameSnapshot) {
                     CreamStatPill(
                         icon = "ui/icons/icon_chai_kulhad.png",
                         value = "${s.carriedItems}/${s.carryCapacity}",
-                        sub = "Tray",
+                        sub = zone.productName.split(" ").first(),
                         borderColor = Color(0xFFD97706)
+                    )
+                    CreamStatPill(
+                        icon = "ui/icons/icon_ipo_bell.png",
+                        value = "${s.founderEquity}%",
+                        sub = "Equity",
+                        borderColor = Marigold,
+                        subColor = Color(0xFFB45309)
                     )
                 }
 
@@ -751,7 +758,7 @@ private fun FeatureModalOverlay(engine: TycoonEngine, s: GameSnapshot) {
                         verticalArrangement = Arrangement.Center
                     ) {
                         Text(
-                            "Lock the needle in SWEET SPOT for ${formatINR(s.dealStake * 2.5)}!",
+                            "Lock the needle in SWEET SPOT for ${formatINR(s.dealStake * 3.0)}!",
                             color = Color(0xFFCBD5E1),
                             textAlign = TextAlign.Center,
                             fontSize = 13.sp
@@ -827,9 +834,14 @@ private fun FeatureModalOverlay(engine: TycoonEngine, s: GameSnapshot) {
                         Text("LISTING DAY BONUS • BOMBAY STOCK EXCHANGE", color = Color(0xFFCBD5E1), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         Spacer(Modifier.height(8.dp))
                         Text("Lifetime Revenue: ${formatINR(s.lifetimeRevenue)}", color = CreamText, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        if (pending <= 0) {
+                            Spacer(Modifier.height(4.dp))
+                            Text("Reach ₹50K lifetime revenue to go public!", color = Color(0xFFFCA5A5), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
                         Spacer(Modifier.height(18.dp))
                         Button(
                             onClick = { engine.launchIpoPrestige() },
+                            enabled = pending > 0,
                             colors = ButtonDefaults.buttonColors(containerColor = Marigold),
                             modifier = Modifier.fillMaxWidth().height(52.dp)
                         ) {
@@ -869,8 +881,19 @@ private fun DayTileCard(idx: Int, claimed: Boolean, current: Boolean, isDay7: Bo
     ) {
         Text(day.uppercase(), color = Color(0xFFFFD95A), fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
         Spacer(Modifier.height(4.dp))
-        AssetIcon(if (isDay7) "ui/icons/icon_vip_crown.png" else "ui/icons/icon_rupee_coin.png", day, 24.dp)
+        val rewardIcon = when {
+            isDay7 -> "ui/icons/icon_vip_crown.png"
+            idx == 1 || idx == 4 -> "ui/icons/icon_gem.png"
+            else -> "ui/icons/icon_rupee_coin.png"
+        }
+        val rewardLabel = when {
+            isDay7 -> "Rare Manager"
+            idx == 1 -> "15 Gems"
+            idx == 4 -> "50 Gems"
+            else -> formatINR(amount)
+        }
+        AssetIcon(rewardIcon, day, 24.dp)
         Spacer(Modifier.height(4.dp))
-        Text(if (isDay7) "Rare Manager" else formatINR(amount), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+        Text(rewardLabel, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
     }
 }

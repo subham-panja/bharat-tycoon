@@ -3,19 +3,28 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { AudioEngine } from './audio';
 import { GlbAnimator, createGlbAnimator, loadNormalizedGlb } from './modelLoader';
 import {
+  ColliderBox,
   EconomyState,
   GamePhase,
+  PLAYER_RADIUS,
   PadDefinition,
+  QUEUE_SLOTS,
+  STATION_POSITIONS,
   VEHICLES,
   ZoneId,
   calculatePendingIpoEquity,
   createInitialEconomy,
   formatINR,
+  getCollidersForZone,
   getGlobalIncomeMultiplier,
   getPadsForZone,
   getZoneById,
+  recalculatePassivePerSec,
+  resolveCircleAabbCollision,
+  resolveCustomerOverlap,
   stepPadDrain,
 } from './rules';
+import { ZoneAnimationHooks, buildZoneArchitecture, stepZoneAnimations } from './stageBuilder';
 
 export interface HudSnapshot {
   phase: GamePhase;
@@ -24,6 +33,7 @@ export interface HudSnapshot {
   stageNumber: number;
   carryCount: number;
   maxCarry: number;
+  carryIcon: string;
   activeEventLabel: string | null;
   activeEventRemaining: number;
   pendingIpoEquity: number;
@@ -60,22 +70,25 @@ interface ActivePad {
   paid: number;
   done: boolean;
   root: THREE.Group;
+  beaconArrow: THREE.Mesh;
+  ringMat: THREE.MeshStandardMaterial;
   labelEl: HTMLDivElement;
 }
 
-const BREW_POS = new THREE.Vector3(-2.7, 0, -1.5);
-const SERVE_POS = new THREE.Vector3(1.5, 0, -1.1);
-const CASH_TRAY_POS = new THREE.Vector3(3.5, 0, 0.7);
-const QUEUE_SLOTS = [
-  new THREE.Vector3(1.5, 0, 1.5),
-  new THREE.Vector3(1.5, 0, 3.1),
-  new THREE.Vector3(1.5, 0, 4.7),
-  new THREE.Vector3(1.5, 0, 6.3),
-  new THREE.Vector3(3.1, 0, 6.3),
-  new THREE.Vector3(4.7, 0, 6.3),
-];
+interface BurstParticle {
+  mesh: THREE.Mesh;
+  vel: THREE.Vector3;
+  life: number;
+  maxLife: number;
+  rotSpeed: number;
+  attractToPlayer: boolean;
+}
 
-const SAVE_KEY = 'bharat_tycoon_threejs_v1';
+const BREW_POS = new THREE.Vector3(STATION_POSITIONS.brew.x, 0, STATION_POSITIONS.brew.z);
+const SERVE_POS = new THREE.Vector3(STATION_POSITIONS.serve.x, 0, STATION_POSITIONS.serve.z);
+const CASH_TRAY_POS = new THREE.Vector3(STATION_POSITIONS.cashTray.x, 0, STATION_POSITIONS.cashTray.z);
+
+const SAVE_KEY = 'bharat_tycoon_threejs_v2';
 
 const _projVec = new THREE.Vector3();
 const _moveVec = new THREE.Vector3();
@@ -103,16 +116,21 @@ export class BharatTycoonWorld {
   private playerVisual = new THREE.Group();
   private carryAnchor = new THREE.Group();
   private garageAnchor = new THREE.Group();
+  private garageRotor: THREE.Object3D | null = null;
   private diwaliRoot: THREE.Group | null = null;
   private investorVanRoot: THREE.Group | null = null;
+  private zoneHooks: ZoneAnimationHooks | null = null;
+  private activeColliders: ColliderBox[] = [];
 
   private customers: CustomerActor[] = [];
   private cashStacks: CashStackItem[] = [];
   private activePads: ActivePad[] = [];
-  private staffRoots: Array<{ root: THREE.Group; animator: GlbAnimator | null }> = [];
+  private staffRoots: Array<{ root: THREE.Group; animator: GlbAnimator | null; basePos: THREE.Vector3; phase: number }> = [];
   private playerAnimator: GlbAnimator | null = null;
   private playerServeAnimTimer = 0;
+  private carryPopScale = 1;
   private steamPuffs: Array<{ mesh: THREE.Mesh; phase: number; basePos: THREE.Vector3 }> = [];
+  private burstParticles: BurstParticle[] = [];
   private stationLabels: Array<{ pos: THREE.Vector3; el: HTMLDivElement }> = [];
   private floaters: Array<{ pos: THREE.Vector3; el: HTMLDivElement; life: number }> = [];
   private elapsedSec = 0;
@@ -141,7 +159,6 @@ export class BharatTycoonWorld {
   private activeEventTimer = 0;
 
   private trauma = 0;
-  private titleOrbitAngle = 0.72;
   private lastTickMs = performance.now();
   private hudEmitAccum = 0;
   private saveAccum = 0;
@@ -195,7 +212,7 @@ export class BharatTycoonWorld {
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color('#f7d5a8');
-    this.scene.fog = new THREE.Fog('#f7d5a8', 28, 66);
+    this.scene.fog = new THREE.Fog('#f7d5a8', 30, 68);
 
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
@@ -206,11 +223,10 @@ export class BharatTycoonWorld {
     this.camera.position.set(13, 14.5, 15);
     this.camera.lookAt(0, 0.8, 0);
 
-    // Warm golden Indian key sun + cool azure sky hemisphere fill
-    this.hemiLight = new THREE.HemisphereLight('#fff4df', '#7a6352', 0.85);
+    this.hemiLight = new THREE.HemisphereLight('#fff4df', '#7a6352', 0.88);
     this.scene.add(this.hemiLight);
 
-    this.sunLight = new THREE.DirectionalLight('#ffe4b5', 1.9);
+    this.sunLight = new THREE.DirectionalLight('#ffe4b5', 1.95);
     this.sunLight.position.set(14, 22, 12);
     this.sunLight.castShadow = !this.isSoftwareGl;
     this.sunLight.shadow.mapSize.set(1024, 1024);
@@ -225,18 +241,17 @@ export class BharatTycoonWorld {
     this.sunLight.shadow.normalBias = 0.02;
     this.scene.add(this.sunLight);
 
-    const rimLight = new THREE.DirectionalLight('#7dd3fc', 0.45);
+    const rimLight = new THREE.DirectionalLight('#7dd3fc', 0.48);
     rimLight.position.set(-14, 10, -12);
     this.scene.add(rimLight);
 
     this.scene.add(this.zoneGroup);
 
-    // Player rig
-    this.playerRoot.position.set(0, 0, 3.6);
+    this.playerRoot.position.set(0, 0, 2.2);
     this.playerVisual.add(this.carryAnchor);
-    this.carryAnchor.position.set(0, 0.95, 0.55);
+    this.carryAnchor.position.set(0, 0.96, 0.54);
     this.playerRoot.add(this.playerVisual);
-    this.addContactShadow(this.playerRoot, 0.65);
+    this.addContactShadow(this.playerRoot, 0.62);
     this.scene.add(this.playerRoot);
 
     this.loadPlayerModel();
@@ -309,6 +324,7 @@ export class BharatTycoonWorld {
     this.audio.playSfx(next.sfxName, 0.8);
     this.trauma = Math.min(1, this.trauma + 0.45);
     this.refreshGarageModel();
+    this.spawnCelebrationBurst(this.garageAnchor.position, '#facc15', 14);
     this.saveEconomy();
     this.emitHud();
     return true;
@@ -374,7 +390,10 @@ export class BharatTycoonWorld {
       this.activeEventTimer = 18;
       if (this.investorVanRoot) this.investorVanRoot.visible = true;
       this.audio.playSfx('sfx_investor_van', 0.8);
-      const drop = Math.max(800, Math.round(getZoneById(this.economy.activeZoneId).basePayout * 22 * getGlobalIncomeMultiplier(this.economy)));
+      const drop = Math.max(
+        800,
+        Math.round(getZoneById(this.economy.activeZoneId).basePayout * 22 * getGlobalIncomeMultiplier(this.economy)),
+      );
       this.spawnCashStack(drop, true);
       this.spawnFloater(new THREE.Vector3(5.5, 2.4, 8.8), `VAN DROP +${formatINR(drop)}`, '#4ade80');
     }
@@ -386,8 +405,15 @@ export class BharatTycoonWorld {
     this.economy.rupees += reward;
     this.economy.lifetimeRupees += reward;
     this.audio.playSfx(success ? 'sfx_deal_success' : 'sfx_deal_miss', 0.75);
-    this.spawnFloater(this.playerRoot.position, `${success ? 'DEAL LOCKED!' : 'PARTIAL DEAL'} +${formatINR(reward)}`, success ? '#4ade80' : '#fbbf24');
-    if (success) this.trauma = Math.min(1, this.trauma + 0.4);
+    this.spawnFloater(
+      this.playerRoot.position,
+      `${success ? 'DEAL LOCKED!' : 'PARTIAL DEAL'} +${formatINR(reward)}`,
+      success ? '#4ade80' : '#fbbf24',
+    );
+    if (success) {
+      this.trauma = Math.min(1, this.trauma + 0.4);
+      this.spawnCelebrationBurst(this.playerRoot.position, '#4ade80', 18);
+    }
     this.saveEconomy();
     this.emitHud();
     return reward;
@@ -403,11 +429,15 @@ export class BharatTycoonWorld {
     this.economy.rupees = 500;
     this.economy.passivePerSec = 0;
     this.economy.purchasedPads = [];
+    this.economy.padProgress = {};
     this.economy.unlockedZones = ['zone_01_chai_tapri'];
     this.economy.activeZoneId = 'zone_01_chai_tapri';
+    this.carriedChai = 0;
+    this.rebuildCarryVisuals();
     this.audio.playSfx('sfx_ipo_bell_ring', 0.9);
-    this.trauma = 0.7;
+    this.trauma = 0.75;
     this.loadZone('zone_01_chai_tapri');
+    this.spawnCelebrationBurst(this.playerRoot.position, '#facc15', 28);
     this.saveEconomy();
     this.emitHud();
     return true;
@@ -430,6 +460,22 @@ export class BharatTycoonWorld {
     this.renderer.dispose();
   }
 
+  /** Read-only inspection helper for live QA scripts */
+  public getDebugSnapshot() {
+    return {
+      phase: this.phase,
+      activeZoneId: this.economy.activeZoneId,
+      playerPos: { x: this.playerRoot.position.x, z: this.playerRoot.position.z },
+      colliders: this.activeColliders,
+      pads: this.activePads.map((p) => ({ id: p.def.id, label: p.def.label, cost: p.def.cost, paid: p.paid, done: p.done, x: p.def.x, z: p.def.z })),
+      customers: this.customers.map((c) => ({ slotIndex: c.slotIndex, state: c.state, x: c.root.position.x, z: c.root.position.z })),
+      rupees: this.economy.rupees,
+      passivePerSec: this.economy.passivePerSec,
+      carriedChai: this.carriedChai,
+      cashStacks: this.cashStacks.length,
+    };
+  }
+
   private async loadPlayerModel(): Promise<void> {
     try {
       const founder = await loadNormalizedGlb('./assets/models/characters/founder.glb', 1.72);
@@ -447,7 +493,6 @@ export class BharatTycoonWorld {
   }
 
   private buildAmbientIndianStreet(): void {
-    // Extended warm outer ground plane so terrain never floats in void
     const outerGround = new THREE.Mesh(
       new THREE.PlaneGeometry(160, 160),
       new THREE.MeshStandardMaterial({ color: '#cfa67c', roughness: 0.95 }),
@@ -457,7 +502,6 @@ export class BharatTycoonWorld {
     outerGround.receiveShadow = true;
     this.scene.add(outerGround);
 
-    // Asphalt road strip along +Z curb
     const roadTex = this.createRoadTexture();
     const road = new THREE.Mesh(
       new THREE.PlaneGeometry(140, 6.2),
@@ -468,7 +512,6 @@ export class BharatTycoonWorld {
     road.receiveShadow = true;
     this.scene.add(road);
 
-    // Curbstone & storm drain grates along the street edge
     const curb = new THREE.Mesh(
       new THREE.BoxGeometry(140, 0.22, 0.5),
       new THREE.MeshStandardMaterial({ color: '#b89f86', roughness: 0.88 }),
@@ -486,7 +529,6 @@ export class BharatTycoonWorld {
       this.scene.add(grate);
     }
 
-    // Surrounding Indian bazaar shophouses tucked closely behind the courtyard so street balconies & marigold garlands frame the scene
     const facadeColors = ['#f0d1a8', '#e5b283', '#f2dbb8', '#dca978', '#ead0a8'];
     const awningColors = ['#0e7490', '#ea580c', '#15803d', '#b45309', '#0f766e'];
     for (let i = -2; i <= 2; i++) {
@@ -514,7 +556,6 @@ export class BharatTycoonWorld {
       awning.position.set(0, 2.55, 2.65);
       awning.rotation.x = 0.24;
 
-      // Carved terrace balcony + jali railing + upper windows
       const balcony = new THREE.Mesh(
         new THREE.BoxGeometry(3.8, 0.58, 0.95),
         new THREE.MeshStandardMaterial({ color: '#854d27', roughness: 0.75 }),
@@ -535,29 +576,17 @@ export class BharatTycoonWorld {
         bGroup.add(winFrame, glass);
       }
 
-      // Ground shop entrance recess
       const shopFront = new THREE.Mesh(
         new THREE.BoxGeometry(4.0, 2.15, 0.18),
         new THREE.MeshStandardMaterial({ color: '#451a03', roughness: 0.8 }),
       );
       shopFront.position.set(0, 1.08, 2.3);
 
-      // Marigold toran spheres swaying under awning
-      for (let m = -3; m <= 3; m++) {
-        const marigold = new THREE.Mesh(
-          new THREE.SphereGeometry(0.14, 8, 8),
-          new THREE.MeshStandardMaterial({ color: m % 2 === 0 ? '#f97316' : '#facc15', roughness: 0.55 }),
-        );
-        marigold.position.set(m * 0.65, 2.28 - Math.cos(m * 0.42) * 0.16, 3.22);
-        bGroup.add(marigold);
-      }
-
       bGroup.add(body, cornice, awning, balcony, shopFront);
-      bGroup.position.set(i * 6.2, 0, -9.8);
+      bGroup.position.set(i * 6.2, 0, -10.1);
       this.scene.add(bGroup);
     }
 
-    // Low terracotta bazaar boundary walls flanking left & right plaza edges
     for (const sideX of [-11.55, 11.55]) {
       const wall = new THREE.Mesh(
         new THREE.BoxGeometry(0.5, 0.82, 16.5),
@@ -572,9 +601,8 @@ export class BharatTycoonWorld {
       this.scene.add(wall, cap);
     }
 
-    // Stylized low-poly Neem & Palm trees framing bazaar street
     const treeCoords = [
-      [-10.2, -5.8], [10.2, -5.6], [-12.6, 3.8], [12.6, 4.0], [-7.6, -6.8], [7.6, -6.8],
+      [-10.4, -6.2], [10.4, -6.0], [-12.6, 3.8], [12.6, 4.0], [-7.8, -7.2], [7.8, -7.2],
     ];
     for (const [tx, tz] of treeCoords) {
       const tree = new THREE.Group();
@@ -600,7 +628,6 @@ export class BharatTycoonWorld {
   }
 
   private loadZone(zoneId: ZoneId): void {
-    // Cleanup previous zone
     while (this.zoneGroup.children.length > 0) {
       this.zoneGroup.remove(this.zoneGroup.children[0]);
     }
@@ -613,6 +640,7 @@ export class BharatTycoonWorld {
     this.stationLabels = [];
     this.staffRoots = [];
     this.steamPuffs = [];
+    this.burstParticles = [];
 
     this.boilerLevel = 1;
     this.maxQueue = 4;
@@ -621,54 +649,60 @@ export class BharatTycoonWorld {
     this.hasDeliveryRider = false;
     this.diwaliRoot = null;
     this.investorVanRoot = null;
+    this.garageRotor = null;
+    this.carriedChai = 0;
+    this.rebuildCarryVisuals();
 
     const zone = getZoneById(zoneId);
+    this.activeColliders = getCollidersForZone(zoneId);
+    this.economy.passivePerSec = recalculatePassivePerSec(this.economy.purchasedPads);
 
-    // Warm sunlit checkerboard courtyard stone slab + terracotta curb border (matching Concept 05)
-    const tileTex = this.createCourtyardTileTexture(zone.groundColor);
-    const courtyard = new THREE.Mesh(
-      new THREE.BoxGeometry(22.5, 0.22, 17.5),
-      new THREE.MeshStandardMaterial({ map: tileTex, color: '#ffffff', roughness: 0.86 }),
+    if (this.activeEvent !== 'festival_surge') {
+      this.scene.background = new THREE.Color(zone.skyColor);
+      if (this.scene.fog instanceof THREE.Fog) this.scene.fog.color.set(zone.skyColor);
+      this.sunLight.color.set(zone.stageNumber === 4 ? '#f8fbff' : '#ffe4b5');
+    }
+
+    // Build textured stage architecture + animation hooks
+    this.zoneHooks = buildZoneArchitecture(
+      zone,
+      this.zoneGroup,
+      this.renderer.capabilities.getMaxAnisotropy(),
+      !this.isSoftwareGl,
     );
-    courtyard.position.set(0, -0.11, -0.5);
-    courtyard.receiveShadow = true;
-    this.zoneGroup.add(courtyard);
 
-    const plazaTrim = new THREE.Mesh(
-      new THREE.BoxGeometry(22.9, 0.16, 17.9),
-      new THREE.MeshStandardMaterial({ color: '#b46942', roughness: 0.84 }),
-    );
-    plazaTrim.position.set(0, -0.14, -0.5);
-    this.zoneGroup.add(plazaTrim);
-
-    // Painted customer queue lane with footsteps + forward arrow (matching Concept 05)
-    const laneTex = this.createQueueLaneTexture();
-    const laneStrip = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.55, 6.2),
-      new THREE.MeshBasicMaterial({ map: laneTex, transparent: true, depthWrite: false }),
-    );
-    laneStrip.rotation.x = -Math.PI / 2;
-    laneStrip.position.set(1.5, 0.025, 4.0);
-    this.zoneGroup.add(laneStrip);
-
-    // Interactive station pads (Brew / Serve / Cash)
-    this.addStationRing(BREW_POS, '#f59e0b', zone.stageNumber === 1 ? 'BREW CHAI' : 'PICKUP');
+    // Interactive station pads (Brew/Pickup, Serve, Cash)
+    this.addStationRing(BREW_POS, '#f59e0b', zone.stationLabel);
     this.addStationRing(SERVE_POS, '#22c55e', 'SERVE');
     this.addStationRing(CASH_TRAY_POS, '#eab308', 'CASH');
 
-    // Tapri street dressing: terracotta marigold planters, signboard, chalkboard, canopy bulbs & steam puffs
-    this.addStreetPlantersAndSteam(zone.stageNumber, zone.shortName);
+    // Steam / energy puffs above production node
+    const origin = this.zoneHooks.steamOrigin;
+    for (let i = 0; i < 5; i++) {
+      const puff = new THREE.Mesh(
+        new THREE.SphereGeometry(0.16, 8, 8),
+        new THREE.MeshBasicMaterial({
+          color: zone.stageNumber === 4 ? '#bae6fd' : '#fff7eb',
+          transparent: true,
+          opacity: 0.55,
+        }),
+      );
+      const basePos = origin.clone();
+      puff.position.copy(basePos);
+      this.zoneGroup.add(puff);
+      this.steamPuffs.push({ mesh: puff, phase: i * 0.2, basePos });
+    }
 
-    // Garage anchor (Tier 1+ parked right beside the tapri)
+    // Garage anchor tucked into Southwest corner bay (-7.75, 0, 5.45)
     this.garageAnchor = new THREE.Group();
-    this.garageAnchor.position.set(-4.6, 0, 4.2);
+    this.garageAnchor.position.set(-7.75, 0, 5.45);
     this.zoneGroup.add(this.garageAnchor);
     this.refreshGarageModel();
 
     // Load real GLB zone architecture & props
     this.populateZoneGlbs(zoneId);
 
-    // Load glowing floor upgrade pads
+    // Load glowing floor upgrade pads with saved partial progress
     const padDefs = getPadsForZone(zone);
     for (const def of padDefs) {
       if (this.economy.purchasedPads.includes(def.id)) {
@@ -678,7 +712,6 @@ export class BharatTycoonWorld {
       this.createUpgradePad(def);
     }
 
-    // Position Founder for current phase
     if (this.phase === 'title') {
       this.playerRoot.position.set(0.5, 0, 1.5);
       this.playerVisual.rotation.y = 0.28;
@@ -690,134 +723,55 @@ export class BharatTycoonWorld {
     if (this.phase === 'playing') {
       this.audio.playBgm(zone.bgmPath);
     }
-    // Pre-spawn 2 customers neatly placed in queue slots 0 & 1 so scene feels alive immediately
     this.spawnCustomer(false, true);
     this.spawnCustomer(false, true);
-  }
-
-  private addStreetPlantersAndSteam(stageNumber: number, shortName: string): void {
-    // Potted terracotta marigold planters flanking the stall
-    for (const [px, pz] of [[-3.95, -2.55], [3.55, -2.55], [-8.4, 2.1]]) {
-      const pot = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.32, 0.22, 0.42, 10),
-        new THREE.MeshStandardMaterial({ color: '#b45309', roughness: 0.85 }),
-      );
-      pot.position.set(px, 0.21, pz);
-      const bush = new THREE.Mesh(
-        new THREE.DodecahedronGeometry(0.42, 0),
-        new THREE.MeshStandardMaterial({ color: '#15803d', roughness: 0.78 }),
-      );
-      bush.position.set(px, 0.62, pz);
-      this.zoneGroup.add(pot, bush);
-      for (let b = 0; b < 3; b++) {
-        const flower = new THREE.Mesh(
-          new THREE.SphereGeometry(0.11, 8, 8),
-          new THREE.MeshStandardMaterial({ color: b === 1 ? '#facc15' : '#f97316', roughness: 0.5 }),
-        );
-        flower.position.set(px + (b - 1) * 0.16, 0.92 + (b % 2) * 0.08, pz + 0.1);
-        this.zoneGroup.add(flower);
-      }
-    }
-
-    if (stageNumber === 1) {
-      // Wooden signboard "CHAI TAPRI" on canopy gable + marigold garland + warm fairy bulbs (matching Concept 01 & 05)
-      const signTex = this.createSignTexture(shortName.toUpperCase(), '#f5d9a8', '#5c2d14', '#b45309');
-      const sign = new THREE.Mesh(
-        new THREE.BoxGeometry(2.35, 0.55, 0.12),
-        new THREE.MeshStandardMaterial({ map: signTex, color: '#ffffff', roughness: 0.65 }),
-      );
-      sign.position.set(0, 2.95, -1.78);
-      this.zoneGroup.add(sign);
-
-      // Chalkboard A-frame menu stand ("CHAI ₹10") matching Concept 01
-      const chalkTex = this.createSignTexture('CHAI\n₹10', '#1e293b', '#fef3c7', '#b45309');
-      const board = new THREE.Mesh(
-        new THREE.BoxGeometry(0.76, 0.98, 0.09),
-        new THREE.MeshStandardMaterial({ map: chalkTex, color: '#ffffff', roughness: 0.72 }),
-      );
-      board.position.set(-3.85, 0.52, -0.75);
-      board.rotation.set(-0.18, 0.42, 0);
-      const frame = new THREE.Mesh(
-        new THREE.BoxGeometry(0.86, 1.08, 0.07),
-        new THREE.MeshStandardMaterial({ color: '#92400e', roughness: 0.8 }),
-      );
-      frame.position.copy(board.position);
-      frame.rotation.copy(board.rotation);
-      frame.translateZ(-0.04);
-      this.zoneGroup.add(frame, board);
-
-      for (let i = -3; i <= 3; i++) {
-        const bulb = new THREE.Mesh(
-          new THREE.SphereGeometry(0.085, 8, 8),
-          new THREE.MeshStandardMaterial({
-            color: '#fef08a',
-            emissive: '#f59e0b',
-            emissiveIntensity: 0.95,
-          }),
-        );
-        bulb.position.set(i * 0.62, 2.42 - Math.cos(i * 0.35) * 0.14, -1.72);
-        const garland = new THREE.Mesh(
-          new THREE.SphereGeometry(0.11, 7, 7),
-          new THREE.MeshStandardMaterial({ color: i % 2 === 0 ? '#f97316' : '#facc15', roughness: 0.55 }),
-        );
-        garland.position.set(i * 0.62, 2.26 - Math.cos(i * 0.35) * 0.16, -1.76);
-        this.zoneGroup.add(bulb, garland);
-      }
-    }
-
-    // Rising chai / machine steam puffs above BREW_POS
-    for (let i = 0; i < 4; i++) {
-      const puff = new THREE.Mesh(
-        new THREE.SphereGeometry(0.16, 8, 8),
-        new THREE.MeshBasicMaterial({ color: '#fff7eb', transparent: true, opacity: 0.55 }),
-      );
-      const basePos = new THREE.Vector3(-2.7, 1.25, -2.85);
-      puff.position.copy(basePos);
-      this.zoneGroup.add(puff);
-      this.steamPuffs.push({ mesh: puff, phase: i * 0.25, basePos });
-    }
   }
 
   private populateZoneGlbs(zoneId: ZoneId): void {
     const placements: Array<{ url: string; pos: [number, number, number]; h: number; yaw: number }> = [];
     if (zoneId === 'zone_01_chai_tapri') {
       placements.push(
-        { url: './assets/models/zones/tapri/bamboo_canopy.glb', pos: [0, 0, -3.5], h: 4.1, yaw: 0 },
-        { url: './assets/models/zones/tapri/brass_samovar_kettle.glb', pos: [-2.7, 0, -2.9], h: 1.35, yaw: 0.3 },
-        { url: './assets/models/zones/tapri/clay_kulhad_stack.glb', pos: [-0.65, 1.12, -2.85], h: 0.52, yaw: 0 },
-        { url: './assets/models/zones/tapri/snack_jar.glb', pos: [1.15, 1.12, -2.85], h: 0.56, yaw: -0.2 },
-        { url: './assets/models/zones/tapri/plastic_stool.glb', pos: [-3.7, 0, 0.7], h: 0.72, yaw: 0.2 },
-        { url: './assets/models/zones/tapri/plastic_stool.glb', pos: [-2.3, 0, 1.4], h: 0.72, yaw: -0.35 },
+        { url: './assets/models/zones/tapri/bamboo_canopy.glb', pos: [-0.3, 0, -3.5], h: 4.1, yaw: 0 },
+        { url: './assets/models/zones/tapri/brass_samovar_kettle.glb', pos: [-2.7, 1.15, -2.95], h: 1.05, yaw: 0.3 },
+        { url: './assets/models/zones/tapri/clay_kulhad_stack.glb', pos: [-0.65, 1.15, -2.85], h: 0.52, yaw: 0 },
+        { url: './assets/models/zones/tapri/snack_jar.glb', pos: [1.15, 1.15, -2.85], h: 0.56, yaw: -0.2 },
+        { url: './assets/models/zones/tapri/plastic_stool.glb', pos: [-3.65, 0, 0.75], h: 0.72, yaw: 0.2 },
+        { url: './assets/models/zones/tapri/plastic_stool.glb', pos: [-2.2, 0, 1.35], h: 0.72, yaw: -0.35 },
       );
     } else if (zoneId === 'zone_02_kirana_store') {
       placements.push(
-        { url: './assets/models/zones/kirana/kirana_counter.glb', pos: [0, 0, -2.9], h: 1.45, yaw: 0 },
-        { url: './assets/models/zones/kirana/spice_shelf.glb', pos: [-3.4, 0, -4.7], h: 2.75, yaw: 0 },
-        { url: './assets/models/zones/kirana/rice_dal_sacks.glb', pos: [3.4, 0, -4.2], h: 1.4, yaw: -0.35 },
-        { url: './assets/models/zones/kirana/brass_scale.glb', pos: [0.5, 1.05, -2.8], h: 0.62, yaw: 0 },
-        { url: './assets/models/zones/kirana/delivery_scooter.glb', pos: [6.4, 0, 4.1], h: 1.45, yaw: -0.6 },
+        { url: './assets/models/zones/kirana/kirana_counter.glb', pos: [0, 0, -2.95], h: 1.45, yaw: 0 },
+        { url: './assets/models/zones/kirana/spice_shelf.glb', pos: [-3.35, 0, -4.75], h: 2.6, yaw: 0 },
+        { url: './assets/models/zones/kirana/rice_dal_sacks.glb', pos: [3.2, 0, -4.35], h: 1.35, yaw: -0.35 },
+        { url: './assets/models/zones/kirana/brass_scale.glb', pos: [0.5, 1.05, -2.85], h: 0.62, yaw: 0 },
+        { url: './assets/models/zones/kirana/delivery_scooter.glb', pos: [7.7, 0, 4.3], h: 1.45, yaw: -0.6 },
       );
     } else if (zoneId === 'zone_03_surat_textile') {
       placements.push(
-        { url: './assets/models/zones/surat/textile_arch.glb', pos: [0, 0, -5.4], h: 4.8, yaw: 0 },
-        { url: './assets/models/zones/surat/jacquard_loom.glb', pos: [-3.3, 0, -2.4], h: 2.05, yaw: 0.2 },
-        { url: './assets/models/zones/surat/silk_rolls.glb', pos: [3.3, 0, -2.6], h: 2.2, yaw: -0.3 },
-        { url: './assets/models/zones/surat/shipping_crate.glb', pos: [-5.1, 0, 2.2], h: 1.45, yaw: 0.25 },
+        { url: './assets/models/zones/surat/textile_arch.glb', pos: [0, 0, -5.6], h: 4.5, yaw: 0 },
+        { url: './assets/models/zones/surat/jacquard_loom.glb', pos: [-3.3, 0, -2.95], h: 2.05, yaw: 0.2 },
+        { url: './assets/models/zones/surat/silk_rolls.glb', pos: [3.35, 0, -2.95], h: 2.2, yaw: -0.3 },
+        { url: './assets/models/zones/surat/shipping_crate.glb', pos: [-7.5, 0, 1.25], h: 1.45, yaw: 0.25 },
       );
     } else if (zoneId === 'zone_04_bengaluru_tech') {
       placements.push(
-        { url: './assets/models/zones/bengaluru/tech_tower_facade.glb', pos: [0, 0, -6.2], h: 6.2, yaw: 0 },
-        { url: './assets/models/zones/bengaluru/server_rack.glb', pos: [-3.7, 0, -2.7], h: 2.4, yaw: 0.25 },
-        { url: './assets/models/zones/bengaluru/coffee_kiosk.glb', pos: [3.6, 0, -2.6], h: 2.2, yaw: -0.25 },
-        { url: './assets/models/zones/bengaluru/helipad_ring.glb', pos: [7.2, 0.02, 4.8], h: 0.32, yaw: 0 },
+        { url: './assets/models/zones/bengaluru/tech_tower_facade.glb', pos: [0, 0, -5.85], h: 5.1, yaw: 0 },
+        { url: './assets/models/zones/bengaluru/server_rack.glb', pos: [-3.35, 0, -2.9], h: 2.3, yaw: 0.25 },
+        { url: './assets/models/zones/bengaluru/coffee_kiosk.glb', pos: [3.45, 0, -2.9], h: 2.2, yaw: -0.25 },
+        { url: './assets/models/zones/bengaluru/helipad_ring.glb', pos: [8.05, 0.04, 4.9], h: 0.3, yaw: 0 },
       );
     } else {
       placements.push(
-        { url: './assets/models/zones/ipo/ipo_rotunda.glb', pos: [0, 0, -6.2], h: 5.6, yaw: 0 },
-        { url: './assets/models/zones/ipo/led_ticker.glb', pos: [0, 3.9, -3.8], h: 1.2, yaw: 0 },
-        { url: './assets/models/zones/ipo/ipo_bell.glb', pos: [0, 0, -1.7], h: 2.4, yaw: 0 },
-        { url: './assets/models/zones/ipo/bull_statue.glb', pos: [-4.6, 0, 2.4], h: 1.85, yaw: 0.6 },
+        { url: './assets/models/zones/ipo/ipo_rotunda.glb', pos: [0, 0, -5.85], h: 4.8, yaw: 0 },
+        { url: './assets/models/zones/ipo/bull_statue.glb', pos: [-7.45, 0.55, 1.3], h: 1.85, yaw: 0.6 },
       );
+      loadNormalizedGlb('./assets/models/zones/ipo/ipo_bell.glb', 2.25)
+        .then((m) => {
+          if (this.destroyed || !this.zoneHooks?.ipoBellPivot) return;
+          this.zoneHooks.ipoBellPivot.add(m);
+          this.modelsLoadedCount++;
+        })
+        .catch(() => {});
     }
 
     for (const p of placements) {
@@ -832,7 +786,6 @@ export class BharatTycoonWorld {
         .catch(() => {});
     }
 
-    // Preload hidden Diwali kit & Investor Van for risk events
     loadNormalizedGlb('./assets/models/props/festival_diwali_kit.glb', 3.0)
       .then((m) => {
         if (this.destroyed) return;
@@ -856,32 +809,47 @@ export class BharatTycoonWorld {
   }
 
   private createUpgradePad(def: PadDefinition): void {
+    const savedPaid = Math.min(def.cost, Math.max(0, this.economy.padProgress[def.id] ?? 0));
     const group = new THREE.Group();
     group.position.set(def.x, 0.02, def.z);
     this.zoneGroup.add(group);
 
-    // Sleek rounded-square glowing emerald pad matching Concept 03 & 05
-    const rim = new THREE.Mesh(
-      new THREE.BoxGeometry(1.72, 0.06, 1.72),
-      new THREE.MeshStandardMaterial({
-        color: '#22c55e',
-        emissive: '#16a34a',
-        emissiveIntensity: 0.65,
-        roughness: 0.3,
-      }),
-    );
+    const isGate = def.type === 'next_zone' || def.type === 'ipo_bell';
+    const baseHex = isGate ? '#f59e0b' : '#22c55e';
+    const emissiveHex = isGate ? '#d97706' : '#16a34a';
+
+    const ringMat = new THREE.MeshStandardMaterial({
+      color: baseHex,
+      emissive: emissiveHex,
+      emissiveIntensity: 0.72,
+      roughness: 0.28,
+    });
+    const rim = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.06, 1.78), ringMat);
     rim.position.y = 0.03;
+
     const innerPad = new THREE.Mesh(
       new THREE.BoxGeometry(1.42, 0.075, 1.42),
       new THREE.MeshStandardMaterial({
-        color: '#86efac',
-        emissive: '#22c55e',
-        emissiveIntensity: 0.32,
-        roughness: 0.4,
+        color: isGate ? '#fde047' : '#86efac',
+        emissive: emissiveHex,
+        emissiveIntensity: 0.35,
+        roughness: 0.38,
       }),
     );
     innerPad.position.y = 0.035;
-    group.add(rim, innerPad);
+
+    // Animated floating holographic upgrade arrow hovering above pad
+    const beaconArrow = new THREE.Mesh(
+      new THREE.ConeGeometry(0.24, 0.42, 4),
+      new THREE.MeshStandardMaterial({
+        color: isGate ? '#fef08a' : '#4ade80',
+        emissive: emissiveHex,
+        emissiveIntensity: 0.9,
+      }),
+    );
+    beaconArrow.position.y = 0.72;
+    beaconArrow.rotation.x = Math.PI;
+    group.add(rim, innerPad, beaconArrow);
 
     loadNormalizedGlb('./assets/models/props/floor_upgrade_pad.glb', 0.34)
       .then((m) => {
@@ -893,11 +861,21 @@ export class BharatTycoonWorld {
       .catch(() => {});
 
     const el = document.createElement('div');
-    el.className = 'world-pad-label';
-    el.innerHTML = `<span class="pad-title">${def.label}</span><span class="pad-price">${formatINR(def.cost)} ↑</span>`;
+    el.className = isGate ? 'world-pad-label gate' : 'world-pad-label';
+    this.updatePadDomLabel(el, def, savedPaid);
     this.labelsEl.appendChild(el);
 
-    this.activePads.push({ def, paid: 0, done: false, root: group, labelEl: el });
+    this.activePads.push({ def, paid: savedPaid, done: false, root: group, beaconArrow, ringMat, labelEl: el });
+  }
+
+  private updatePadDomLabel(el: HTMLDivElement, def: PadDefinition, paid: number): void {
+    const rem = Math.max(0, def.cost - paid);
+    const pct = Math.min(100, Math.round((paid / Math.max(1, def.cost)) * 100));
+    el.innerHTML = `
+      <span class="pad-title">${def.label}</span>
+      <span class="pad-price">${formatINR(rem)} ↑</span>
+      <span class="pad-bar"><span class="pad-fill" style="width:${pct}%"></span></span>
+    `;
   }
 
   private addStationRing(pos: THREE.Vector3, hex: string, title: string): void {
@@ -906,17 +884,14 @@ export class BharatTycoonWorld {
       new THREE.MeshStandardMaterial({
         color: hex,
         emissive: hex,
-        emissiveIntensity: 0.35,
-        roughness: 0.45,
+        emissiveIntensity: 0.4,
+        roughness: 0.42,
       }),
     );
     base.position.set(pos.x, 0.025, pos.z);
     const inner = new THREE.Mesh(
       new THREE.BoxGeometry(1.42, 0.055, 1.42),
-      new THREE.MeshStandardMaterial({
-        color: '#fff7eb',
-        roughness: 0.72,
-      }),
+      new THREE.MeshStandardMaterial({ color: '#fff7eb', roughness: 0.72 }),
     );
     inner.position.set(pos.x, 0.03, pos.z);
     this.zoneGroup.add(base, inner);
@@ -932,6 +907,7 @@ export class BharatTycoonWorld {
     while (this.garageAnchor.children.length > 0) {
       this.garageAnchor.remove(this.garageAnchor.children[0]);
     }
+    this.garageRotor = null;
     const v = VEHICLES[this.economy.garageTier - 1];
     if (!v) return;
     loadNormalizedGlb(v.glbPath, v.targetHeight)
@@ -939,6 +915,16 @@ export class BharatTycoonWorld {
         if (this.destroyed) return;
         m.rotation.y = 0.55;
         this.garageAnchor.add(m);
+        if (v.tier === 5) {
+          const rotorGroup = new THREE.Group();
+          rotorGroup.position.set(0, v.targetHeight * 0.96, 0);
+          const bladeMat = new THREE.MeshStandardMaterial({ color: '#1e293b', metalness: 0.5, roughness: 0.4 });
+          const b1 = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.04, 0.14), bladeMat);
+          const b2 = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.04, 2.6), bladeMat);
+          rotorGroup.add(b1, b2);
+          this.garageAnchor.add(rotorGroup);
+          this.garageRotor = rotorGroup;
+        }
         this.modelsLoadedCount++;
       })
       .catch(() => {});
@@ -961,13 +947,13 @@ export class BharatTycoonWorld {
     const visual = new THREE.Group();
     root.add(visual);
 
-    const slotPos = QUEUE_SLOTS[slotIndex];
+    const slot = QUEUE_SLOTS[slotIndex];
+    const slotPos = new THREE.Vector3(slot.x, 0, slot.z);
     const waypoints: THREE.Vector3[] = [];
     if (instantSlot) {
       root.position.copy(slotPos);
       visual.rotation.y = Math.PI;
     } else {
-      // Structured sidewalk -> footprint lane entry -> assigned queue slot (zero random wandering)
       root.position.set(-10.2, 0, 8.6);
       waypoints.push(
         new THREE.Vector3(1.5, 0, 8.6),
@@ -979,9 +965,10 @@ export class BharatTycoonWorld {
     this.addContactShadow(root, 0.55);
     this.zoneGroup.add(root);
 
+    const zone = getZoneById(this.economy.activeZoneId);
     const labelEl = document.createElement('div');
     labelEl.className = isVip ? 'world-order-bubble vip' : 'world-order-bubble';
-    labelEl.innerHTML = `<img src="./assets/ui/icons/icon_chai_kulhad.png" alt="" /><span>${isVip ? 'VIP 5x!' : 'Chai!'}</span>`;
+    labelEl.innerHTML = `<img src="${zone.carryIcon}" alt="" /><span>${isVip ? 'VIP 5x!' : zone.itemLabel}</span>`;
     this.labelsEl.appendChild(labelEl);
 
     const actor: CustomerActor = {
@@ -1023,6 +1010,23 @@ export class BharatTycoonWorld {
     }
   }
 
+  private compactCustomerQueue(vacatedSlot: number): void {
+    for (const c of this.customers) {
+      if (c.state === 'leaving') continue;
+      if (c.slotIndex > vacatedSlot) {
+        c.slotIndex -= 1;
+        const target = QUEUE_SLOTS[c.slotIndex];
+        const targetVec = new THREE.Vector3(target.x, 0, target.z);
+        if (c.state === 'waiting') {
+          c.waypoints = [targetVec];
+          c.state = 'walking';
+        } else if (c.waypoints.length > 0) {
+          c.waypoints[c.waypoints.length - 1] = targetVec;
+        }
+      }
+    }
+  }
+
   private spawnCashStack(amount: number, isVip: boolean): void {
     const idx = this.cashStacks.length;
     const root = new THREE.Group();
@@ -1043,15 +1047,60 @@ export class BharatTycoonWorld {
     this.cashStacks.push({ root, amount, isVip, bobPhase: Math.random() * 6 });
   }
 
+  private spawnCelebrationBurst(origin: THREE.Vector3, primaryHex: string, count = 16): void {
+    const palette = [primaryHex, '#facc15', '#4ade80', '#38bdf8', '#fb923c'];
+    for (let i = 0; i < count; i++) {
+      const mat = new THREE.MeshBasicMaterial({ color: palette[i % palette.length] });
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 0.04), mat);
+      mesh.position.set(origin.x, origin.y + 0.65, origin.z);
+      this.zoneGroup.add(mesh);
+      const angle = (i / count) * Math.PI * 2 + Math.random() * 0.4;
+      const spd = 2.2 + Math.random() * 2.8;
+      this.burstParticles.push({
+        mesh,
+        vel: new THREE.Vector3(Math.cos(angle) * spd, 3.6 + Math.random() * 2.6, Math.sin(angle) * spd),
+        life: 0.95,
+        maxLife: 0.95,
+        rotSpeed: 8 + Math.random() * 6,
+        attractToPlayer: false,
+      });
+    }
+  }
+
+  private spawnRupeeArcBurst(origin: THREE.Vector3, count = 6): void {
+    for (let i = 0; i < count; i++) {
+      const mat = new THREE.MeshBasicMaterial({ color: i % 2 === 0 ? '#4ade80' : '#facc15' });
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.12, 0.04), mat);
+      mesh.position.set(origin.x + (Math.random() - 0.5) * 0.5, origin.y + 0.35, origin.z + (Math.random() - 0.5) * 0.5);
+      this.zoneGroup.add(mesh);
+      this.burstParticles.push({
+        mesh,
+        vel: new THREE.Vector3((Math.random() - 0.5) * 2.2, 3.4 + Math.random() * 1.4, (Math.random() - 0.5) * 2.2),
+        life: 0.52,
+        maxLife: 0.52,
+        rotSpeed: 10,
+        attractToPlayer: true,
+      });
+    }
+  }
+
   private rebuildCarryVisuals(): void {
     while (this.carryAnchor.children.length > 0) {
       this.carryAnchor.remove(this.carryAnchor.children[0]);
     }
+    this.carryPopScale = 1.35;
+    const stage = getZoneById(this.economy.activeZoneId).stageNumber;
+    const url =
+      stage === 1
+        ? './assets/models/zones/tapri/clay_kulhad_stack.glb'
+        : stage === 3
+          ? './assets/models/zones/surat/silk_rolls.glb'
+          : './assets/models/props/cash_stack_inr.glb';
     for (let i = 0; i < this.carriedChai; i++) {
       const cupHolder = new THREE.Group();
-      cupHolder.position.y = i * 0.2;
+      cupHolder.position.y = i * 0.19;
       this.carryAnchor.add(cupHolder);
-      loadNormalizedGlb('./assets/models/zones/tapri/clay_kulhad_stack.glb', 0.28)
+      loadNormalizedGlb(url, 0.27)
         .then((m) => {
           if (this.destroyed) return;
           cupHolder.add(m);
@@ -1064,31 +1113,40 @@ export class BharatTycoonWorld {
     const zone = getZoneById(this.economy.activeZoneId);
     if (def.type === 'boiler') {
       this.boilerLevel++;
-      this.economy.passivePerSec += def.passiveBonus;
       if (!silent) this.audio.playSfx('sfx_pad_unlock_pop', 0.75);
     } else if (def.type === 'seating') {
       this.maxQueue = 6;
-      this.economy.passivePerSec += def.passiveBonus;
-      loadNormalizedGlb('./assets/models/zones/tapri/plastic_stool.glb', 0.72).then((m) => {
-        m.position.set(-4.3, 0, 2.3);
-        this.zoneGroup.add(m);
-      });
+      if (zone.stageNumber === 1) {
+        loadNormalizedGlb('./assets/models/zones/tapri/plastic_stool.glb', 0.72).then((m) => {
+          if (this.destroyed) return;
+          m.position.set(-4.7, 0, 2.2);
+          this.zoneGroup.add(m);
+        });
+      } else if (zone.stageNumber === 2) {
+        const cooler = new THREE.Mesh(
+          new THREE.BoxGeometry(0.95, 1.8, 0.75),
+          new THREE.MeshStandardMaterial({ color: '#38bdf8', emissive: '#0284c7', emissiveIntensity: 0.3, roughness: 0.2 }),
+        );
+        cooler.position.set(-4.8, 0.9, 2.2);
+        this.zoneGroup.add(cooler);
+      }
       if (!silent) this.audio.playSfx('sfx_pad_unlock_pop', 0.75);
     } else if (def.type === 'chai_master') {
       this.hasChaiMaster = true;
-      this.economy.passivePerSec += def.passiveBonus;
       if (!silent) this.economy.staffHired++;
-      this.spawnStaffGlb('./assets/models/characters/staff_chai_master.glb', -1.2, -1.6, 0);
+      const staffUrl =
+        zone.stageNumber >= 3
+          ? './assets/models/characters/staff_manager.glb'
+          : './assets/models/characters/staff_chai_master.glb';
+      this.spawnStaffGlb(staffUrl, -1.2, -1.6, 0);
       if (!silent) this.audio.playSfx('sfx_hire_staff', 0.8);
     } else if (def.type === 'cashier') {
       this.hasCashier = true;
-      this.economy.passivePerSec += def.passiveBonus;
       if (!silent) this.economy.staffHired++;
       this.spawnStaffGlb('./assets/models/characters/staff_cashier.glb', 3.7, -0.6, -0.4);
       if (!silent) this.audio.playSfx('sfx_hire_staff', 0.8);
     } else if (def.type === 'rider') {
       this.hasDeliveryRider = true;
-      this.economy.passivePerSec += def.passiveBonus;
       if (!silent) this.economy.staffHired++;
       this.spawnStaffGlb('./assets/models/characters/staff_delivery_rider.glb', 5.3, 4.7, -0.6);
       if (!silent) this.audio.playSfx('sfx_hire_staff', 0.8);
@@ -1099,10 +1157,18 @@ export class BharatTycoonWorld {
       if (!silent) {
         this.audio.playSfx('sfx_zone_unlock_fanfare', 0.85);
         this.economy.activeZoneId = zone.nextZoneId;
+        this.economy.passivePerSec = recalculatePassivePerSec(this.economy.purchasedPads);
         this.loadZone(zone.nextZoneId);
+        return;
       }
     } else if (def.type === 'ipo_bell' && !silent) {
+      this.spawnCelebrationBurst(new THREE.Vector3(def.x, 0.5, def.z), '#facc15', 22);
       this.onOpenIpoModal();
+    }
+
+    this.economy.passivePerSec = recalculatePassivePerSec(this.economy.purchasedPads);
+    if (!silent) {
+      this.spawnCelebrationBurst(new THREE.Vector3(def.x, 0.2, def.z), '#4ade80', 16);
     }
   }
 
@@ -1112,7 +1178,7 @@ export class BharatTycoonWorld {
     holder.rotation.y = yaw;
     this.addContactShadow(holder, 0.55);
     this.zoneGroup.add(holder);
-    const entry: { root: THREE.Group; animator: GlbAnimator | null } = { root: holder, animator: null };
+    const entry = { root: holder, animator: null as GlbAnimator | null, basePos: new THREE.Vector3(x, 0, z), phase: Math.random() * 6 };
     this.staffRoots.push(entry);
     loadNormalizedGlb(url, 1.7)
       .then((m) => {
@@ -1142,107 +1208,6 @@ export class BharatTycoonWorld {
     disc.rotation.x = -Math.PI / 2;
     disc.position.y = 0.02;
     parent.add(disc);
-  }
-
-  private createCourtyardTileTexture(baseHex: string): THREE.CanvasTexture {
-    const c = document.createElement('canvas');
-    c.width = 256;
-    c.height = 256;
-    const ctx = c.getContext('2d')!;
-    // Warm alternating sandstone / terracotta stone checkerboard tiles matching Concept 05
-    ctx.fillStyle = baseHex;
-    ctx.fillRect(0, 0, 256, 256);
-    ctx.fillStyle = 'rgba(186, 102, 54, 0.22)';
-    for (let y = 0; y < 4; y++) {
-      for (let x = 0; x < 4; x++) {
-        if ((x + y) % 2 === 1) {
-          ctx.fillRect(x * 64 + 2, y * 64 + 2, 60, 60);
-        }
-      }
-    }
-    ctx.strokeStyle = 'rgba(110, 60, 28, 0.22)';
-    ctx.lineWidth = 4;
-    for (let x = 0; x <= 256; x += 64) {
-      ctx.beginPath();
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, 256);
-      ctx.stroke();
-    }
-    for (let y = 0; y <= 256; y += 64) {
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(256, y);
-      ctx.stroke();
-    }
-    const tex = new THREE.CanvasTexture(c);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.wrapS = THREE.RepeatWrapping;
-    tex.wrapT = THREE.RepeatWrapping;
-    tex.repeat.set(6, 5);
-    tex.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
-    return tex;
-  }
-
-  private createQueueLaneTexture(): THREE.CanvasTexture {
-    const c = document.createElement('canvas');
-    c.width = 128;
-    c.height = 512;
-    const ctx = c.getContext('2d')!;
-    ctx.clearRect(0, 0, 128, 512);
-    ctx.strokeStyle = 'rgba(255, 248, 232, 0.72)';
-    ctx.lineWidth = 6;
-    ctx.strokeRect(10, 10, 108, 492);
-    ctx.fillStyle = 'rgba(255, 248, 232, 0.78)';
-    for (let y = 96; y <= 410; y += 110) {
-      // Footstep pair
-      ctx.beginPath();
-      ctx.ellipse(46, y, 10, 16, 0, 0, Math.PI * 2);
-      ctx.ellipse(82, y - 16, 10, 16, 0, 0, Math.PI * 2);
-      ctx.fill();
-      // Directional chevron pointing toward counter (top = -Z)
-      ctx.beginPath();
-      ctx.moveTo(64, y - 58);
-      ctx.lineTo(44, y - 36);
-      ctx.lineTo(56, y - 36);
-      ctx.lineTo(56, y - 24);
-      ctx.lineTo(72, y - 24);
-      ctx.lineTo(72, y - 36);
-      ctx.lineTo(84, y - 36);
-      ctx.closePath();
-      ctx.fill();
-    }
-    const tex = new THREE.CanvasTexture(c);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    return tex;
-  }
-
-  private createSignTexture(text: string, bg: string, fg: string, border: string): THREE.CanvasTexture {
-    const c = document.createElement('canvas');
-    c.width = 256;
-    c.height = 128;
-    const ctx = c.getContext('2d')!;
-    ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, 256, 128);
-    ctx.strokeStyle = border;
-    ctx.lineWidth = 10;
-    ctx.strokeRect(5, 5, 246, 118);
-    ctx.fillStyle = fg;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    const lines = text.split('\n');
-    if (lines.length === 1) {
-      ctx.font = 'bold 34px system-ui, sans-serif';
-      ctx.fillText(lines[0], 128, 64);
-    } else {
-      ctx.font = 'bold 36px system-ui, sans-serif';
-      ctx.fillText(lines[0], 128, 42);
-      ctx.fillStyle = '#fde047';
-      ctx.font = 'bold 42px system-ui, sans-serif';
-      ctx.fillText(lines[1], 128, 90);
-    }
-    const tex = new THREE.CanvasTexture(c);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    return tex;
   }
 
   private createRoadTexture(): THREE.CanvasTexture {
@@ -1302,7 +1267,6 @@ export class BharatTycoonWorld {
   }
 
   private stepSimulation(dt: number): void {
-    // Timers & passive income
     if (this.economy.boost2xRemaining > 0) this.economy.boost2xRemaining = Math.max(0, this.economy.boost2xRemaining - dt);
     if (this.economy.staffSpeedRemaining > 0) this.economy.staffSpeedRemaining = Math.max(0, this.economy.staffSpeedRemaining - dt);
     if (this.economy.festivalRemaining > 0) {
@@ -1314,16 +1278,16 @@ export class BharatTycoonWorld {
       this.economy.lifetimeRupees += inc;
     }
 
-    // Active risk event countdown
     if (this.activeEvent) {
       this.activeEventTimer -= dt;
       if (this.activeEventTimer <= 0) {
         if (this.activeEvent === 'festival_surge') {
           if (this.diwaliRoot) this.diwaliRoot.visible = false;
-          this.scene.background = new THREE.Color('#f7d5a8');
-          if (this.scene.fog instanceof THREE.Fog) this.scene.fog.color.set('#f7d5a8');
-          this.sunLight.color.set('#ffe4b5');
-          this.audio.playBgm(getZoneById(this.economy.activeZoneId).bgmPath);
+          const z = getZoneById(this.economy.activeZoneId);
+          this.scene.background = new THREE.Color(z.skyColor);
+          if (this.scene.fog instanceof THREE.Fog) this.scene.fog.color.set(z.skyColor);
+          this.sunLight.color.set(z.stageNumber === 4 ? '#f8fbff' : '#ffe4b5');
+          this.audio.playBgm(z.bgmPath);
         } else if (this.activeEvent === 'investor_van' && this.investorVanRoot) {
           this.investorVanRoot.visible = false;
         }
@@ -1338,7 +1302,7 @@ export class BharatTycoonWorld {
       }
     }
 
-    // 1. Player movement (Floating Joystick OR WASD/Arrow keys)
+    // 1. Player movement + physical AABB wall/furniture collision + customer cylinder separation
     let ix = this.joystickVec.x;
     let iy = this.joystickVec.y;
     if (ix * ix + iy * iy < 0.01) {
@@ -1347,7 +1311,6 @@ export class BharatTycoonWorld {
       iy = (this.keysHeld.has('KeyS') || this.keysHeld.has('ArrowDown') ? 1 : 0) -
         (this.keysHeld.has('KeyW') || this.keysHeld.has('ArrowUp') ? 1 : 0);
     }
-    // Screen-to-isometric world direction
     _moveVec.set(ix * 0.78 + iy * 0.62, 0, iy * 0.78 - ix * 0.62);
     if (_moveVec.lengthSq() > 0.001) _moveVec.normalize();
 
@@ -1355,8 +1318,18 @@ export class BharatTycoonWorld {
     const damp = 1 - Math.exp(-14 * dt);
     this.playerVel.x = THREE.MathUtils.lerp(this.playerVel.x, _moveVec.x * moveSpeed, damp);
     this.playerVel.z = THREE.MathUtils.lerp(this.playerVel.z, _moveVec.z * moveSpeed, damp);
-    this.playerRoot.position.x = THREE.MathUtils.clamp(this.playerRoot.position.x + this.playerVel.x * dt, -9.8, 9.8);
-    this.playerRoot.position.z = THREE.MathUtils.clamp(this.playerRoot.position.z + this.playerVel.z * dt, -7.2, 8.8);
+
+    const candX = this.playerRoot.position.x + this.playerVel.x * dt;
+    const candZ = this.playerRoot.position.z + this.playerVel.z * dt;
+    const obsSolved = resolveCircleAabbCollision(candX, candZ, PLAYER_RADIUS, this.activeColliders);
+    const waitingNpcs = this.customers
+      .filter((c) => c.state === 'waiting')
+      .map((c) => ({ x: c.root.position.x, z: c.root.position.z }));
+    const npcSolved = resolveCustomerOverlap(obsSolved.x, obsSolved.z, PLAYER_RADIUS, waitingNpcs);
+    const finalSolved = resolveCircleAabbCollision(npcSolved.x, npcSolved.z, PLAYER_RADIUS, this.activeColliders);
+
+    this.playerRoot.position.x = finalSolved.x;
+    this.playerRoot.position.z = finalSolved.z;
 
     const speed = Math.hypot(this.playerVel.x, this.playerVel.z);
     if (this.playerServeAnimTimer > 0) this.playerServeAnimTimer = Math.max(0, this.playerServeAnimTimer - dt);
@@ -1373,9 +1346,14 @@ export class BharatTycoonWorld {
     } else {
       this.playerAnimator?.play('Idle', 0.16);
     }
-    this.playerAnimator?.update(dt * (speed > 0.18 ? 1.15 : 1.0));
+    this.playerAnimator?.update(dt * (speed > 0.18 ? 1.18 : 1.0));
 
-    // 2. Customer spawning & structured waypoint walking with skeletal GLB animation
+    // Smooth squash-pop + walking bob on carried tray items
+    this.carryPopScale = THREE.MathUtils.lerp(this.carryPopScale, 1, 1 - Math.exp(-12 * dt));
+    this.carryAnchor.scale.setScalar(this.carryPopScale);
+    this.carryAnchor.position.y = 0.96 + (speed > 0.18 ? Math.sin(this.elapsedSec * 14) * 0.04 : 0);
+
+    // 2. Customer spawning & queue-compacted walking
     const activeCount = this.customers.filter((c) => c.state !== 'leaving').length;
     if (activeCount < this.maxQueue) {
       this.spawnTimer -= dt * (this.economy.festivalRemaining > 0 ? 2 : 1);
@@ -1388,7 +1366,8 @@ export class BharatTycoonWorld {
     for (let i = this.customers.length - 1; i >= 0; i--) {
       const c = this.customers[i];
       if (c.state === 'walking' || c.state === 'leaving') {
-        const target = c.waypoints[0] ?? (c.state === 'walking' ? QUEUE_SLOTS[c.slotIndex] : new THREE.Vector3(11.6, 0, 8.6));
+        const slot = QUEUE_SLOTS[Math.min(c.slotIndex, QUEUE_SLOTS.length - 1)];
+        const target = c.waypoints[0] ?? (c.state === 'walking' ? new THREE.Vector3(slot.x, 0, slot.z) : new THREE.Vector3(11.6, 0, 8.6));
         const dx = target.x - c.root.position.x;
         const dz = target.z - c.root.position.z;
         const dist = Math.hypot(dx, dz);
@@ -1426,17 +1405,19 @@ export class BharatTycoonWorld {
         c.animator?.play('Idle', 0.18);
         c.patience -= dt;
         if (c.patience <= 0) {
+          const vacated = c.slotIndex;
           c.state = 'leaving';
           c.waypoints = [new THREE.Vector3(3.1, 0, 8.6), new THREE.Vector3(11.6, 0, 8.6)];
           c.labelEl.textContent = 'Too slow!';
           c.labelEl.classList.add('angry');
           this.audio.playSfx('sfx_customer_angry', 0.5);
+          this.compactCustomerQueue(vacated);
         }
       }
       c.animator?.update(dt);
     }
 
-    // 3. Brew Chai pickup at kettle station
+    // 3. Brew / craft pickup at production station
     if (this.playerRoot.position.distanceTo(BREW_POS) < 2.2 && this.carriedChai < this.maxCarry) {
       this.brewTimer += dt * (1 + (this.boilerLevel - 1) * 0.6);
       if (this.brewTimer >= 0.4) {
@@ -1461,7 +1442,7 @@ export class BharatTycoonWorld {
       }
     }
 
-    // 5. Cash stack pickup
+    // 5. Cash stack pickup with flying rupee bill arc burst
     if (this.cashStacks.length > 0 && this.playerRoot.position.distanceTo(CASH_TRAY_POS) < 2.4) {
       let total = 0;
       let big = false;
@@ -1474,6 +1455,7 @@ export class BharatTycoonWorld {
       this.economy.rupees += total;
       this.economy.lifetimeRupees += total;
       this.audio.playSfx(big || total >= 200 ? 'sfx_cash_stack_big' : 'sfx_cash_pickup', 0.72);
+      this.spawnRupeeArcBurst(CASH_TRAY_POS, big ? 10 : 6);
       this.spawnFloater(CASH_TRAY_POS, `+${formatINR(total)}`, '#4ade80');
       this.trauma = Math.min(1, this.trauma + (big ? 0.35 : 0.16));
     }
@@ -1511,10 +1493,15 @@ export class BharatTycoonWorld {
       }
     }
 
-    // 7. Glowing Floor Upgrade Pads continuous ₹ drain
+    // 7. Glowing Floor Upgrade Pads continuous ₹ drain (persisted cleanly in padProgress)
     this.padTickCooldown = Math.max(0, this.padTickCooldown - dt);
     for (const pad of this.activePads) {
       if (pad.done) continue;
+      // Animate floating beacon arrow & pad glow
+      pad.beaconArrow.position.y = 0.72 + Math.sin(this.elapsedSec * 3.6 + pad.def.x) * 0.14;
+      pad.beaconArrow.rotation.y += dt * 2.2;
+      pad.ringMat.emissiveIntensity = 0.62 + Math.sin(this.elapsedSec * 4.2) * 0.22;
+
       const dist = Math.hypot(
         this.playerRoot.position.x - pad.def.x,
         this.playerRoot.position.z - pad.def.z,
@@ -1524,33 +1511,44 @@ export class BharatTycoonWorld {
         if (res.spent > 0) {
           this.economy.rupees = res.newRupees;
           pad.paid = res.newPaid;
-          const rem = Math.max(0, pad.def.cost - pad.paid);
-          pad.labelEl.innerHTML = `<span class="pad-title">${pad.def.label}</span><span class="pad-price">${formatINR(rem)} ↑</span>`;
+          this.economy.padProgress[pad.def.id] = res.newPaid;
+          this.updatePadDomLabel(pad.labelEl, pad.def, pad.paid);
           if (this.padTickCooldown <= 0) {
             this.padTickCooldown = 0.14;
             this.audio.playSfx('sfx_pad_drain_tick', 0.4);
           }
           if (res.completed) {
             pad.done = true;
+            delete this.economy.padProgress[pad.def.id];
             this.zoneGroup.remove(pad.root);
             pad.labelEl.remove();
-            this.economy.purchasedPads.push(pad.def.id);
+            if (!this.economy.purchasedPads.includes(pad.def.id)) {
+              this.economy.purchasedPads.push(pad.def.id);
+            }
             this.trauma = Math.min(1, this.trauma + 0.35);
             this.spawnFloater(new THREE.Vector3(pad.def.x, 1.5, pad.def.z), `UNLOCKED ${pad.def.label}!`, '#fde047');
+            const isZoneGate = pad.def.type === 'next_zone';
             this.applyPadUnlockEffect(pad.def, false);
             this.saveEconomy();
+            if (isZoneGate) break;
           }
         }
       }
     }
 
-    // 8. Animated staff workers (real GLB AnimationMixer), cash stacks & rising kettle steam puffs
+    // 8. Stage environment, GLB staff workers, vehicle rotors, cash stacks, steam & pooled particles
+    stepZoneAnimations(this.zoneHooks, this.elapsedSec, dt);
+    if (this.garageRotor) {
+      this.garageRotor.rotation.y += dt * 11.0;
+    }
     for (const sr of this.staffRoots) {
-      sr.animator?.update(dt);
+      sr.animator?.update(dt * sMult);
+      sr.root.position.y = Math.abs(Math.sin(this.elapsedSec * 4.2 + sr.phase)) * 0.03;
     }
     for (const cs of this.cashStacks) {
       cs.bobPhase += dt * 3;
-      cs.root.rotation.y += dt * 0.4;
+      cs.root.rotation.y += dt * 0.55;
+      cs.root.position.y += Math.sin(cs.bobPhase) * 0.0008;
     }
     for (const puff of this.steamPuffs) {
       puff.phase = (puff.phase + dt * 0.55) % 1;
@@ -1563,16 +1561,49 @@ export class BharatTycoonWorld {
       puff.mesh.scale.setScalar(s);
       (puff.mesh.material as THREE.MeshBasicMaterial).opacity = (1 - puff.phase) * 0.55;
     }
+    for (let i = this.burstParticles.length - 1; i >= 0; i--) {
+      const bp = this.burstParticles[i];
+      bp.life -= dt;
+      if (bp.life <= 0) {
+        this.zoneGroup.remove(bp.mesh);
+        this.burstParticles.splice(i, 1);
+        continue;
+      }
+      if (bp.attractToPlayer) {
+        const tgtX = this.playerRoot.position.x;
+        const tgtY = 1.05;
+        const tgtZ = this.playerRoot.position.z;
+        bp.mesh.position.x = THREE.MathUtils.lerp(bp.mesh.position.x, tgtX, 1 - Math.exp(-12 * dt));
+        bp.mesh.position.y = THREE.MathUtils.lerp(bp.mesh.position.y, tgtY, 1 - Math.exp(-10 * dt));
+        bp.mesh.position.z = THREE.MathUtils.lerp(bp.mesh.position.z, tgtZ, 1 - Math.exp(-12 * dt));
+      } else {
+        bp.vel.y -= 9.5 * dt;
+        bp.mesh.position.addScaledVector(bp.vel, dt);
+        if (bp.mesh.position.y < 0.08) {
+          bp.mesh.position.y = 0.08;
+          bp.vel.y *= -0.35;
+        }
+      }
+      bp.mesh.rotation.x += bp.rotSpeed * dt;
+      bp.mesh.rotation.y += bp.rotSpeed * dt;
+      const scale = Math.max(0.05, bp.life / bp.maxLife);
+      bp.mesh.scale.setScalar(scale);
+    }
   }
 
   private serveFrontCustomer(byPlayer: boolean): boolean {
-    const waiting = this.customers.find((c) => c.state === 'waiting');
+    const waiting = this.customers
+      .filter((c) => c.state === 'waiting')
+      .sort((a, b) => a.slotIndex - b.slotIndex)[0];
     if (!waiting) return false;
+    const vacatedSlot = waiting.slotIndex;
     waiting.state = 'leaving';
     waiting.celebrateTimer = 0.9;
     waiting.waypoints = [new THREE.Vector3(3.1, 0, 8.6), new THREE.Vector3(11.6, 0, 8.6)];
     waiting.labelEl.innerHTML = '<span>Shukriya!</span>';
     waiting.labelEl.classList.add('happy');
+    this.compactCustomerQueue(vacatedSlot);
+
     const z = getZoneById(this.economy.activeZoneId);
     const vipMult = waiting.isVip ? 5 : 1;
     const boilerMult = 1 + (this.boilerLevel - 1) * 0.5;
@@ -1595,15 +1626,10 @@ export class BharatTycoonWorld {
     const portraitScale = vw / vh < 0.85 ? 1.32 : 1.0;
 
     if (this.phase === 'title') {
-      // Cozy street-level 3/4 bazaar vista matching Concept 01 (tapri, Founder, chalkboard, vehicle & shophouse balconies)
-      const sway = Math.sin(this.elapsedSec * 0.55) * 0.18;
-      _camDesired.set(
-        (5.4 + sway) * portraitScale,
-        4.6 * portraitScale,
-        8.6 * portraitScale,
-      );
+      const sway = Math.sin(this.elapsedSec * 0.55) * 0.22;
+      _camDesired.set((5.4 + sway) * portraitScale, 4.7 * portraitScale, 8.7 * portraitScale);
       this.camera.position.lerp(_camDesired, damp);
-      this.camera.lookAt(-0.3, 2.05, -1.6);
+      this.camera.lookAt(-0.3, 2.0, -1.6);
     } else {
       _camTarget.set(this.playerRoot.position.x, 0.85, this.playerRoot.position.z - 1.1);
       _camDesired.set(
@@ -1621,7 +1647,6 @@ export class BharatTycoonWorld {
       this.camera.lookAt(_camTarget);
     }
 
-    // Project 3D world labels cleanly onto screen
     const w = this.mountEl.clientWidth || window.innerWidth;
     const h = this.mountEl.clientHeight || window.innerHeight;
     const showLabels = this.phase === 'playing';
@@ -1647,9 +1672,9 @@ export class BharatTycoonWorld {
     for (const s of this.stationLabels) placeEl(s.el, s.pos, 0.25);
     for (const p of this.activePads) {
       if (!p.done) {
-        const near = this.playerRoot.position.distanceTo(p.root.position) < 3.4;
-        p.labelEl.classList.toggle('expanded', near);
-        placeEl(p.labelEl, p.root.position, 0.52);
+        const near = this.playerRoot.position.distanceTo(p.root.position) < 3.6;
+        p.labelEl.classList.toggle('expanded', near || p.paid > 0);
+        placeEl(p.labelEl, p.root.position, 0.55);
       }
     }
     for (const c of this.customers) {
@@ -1702,12 +1727,15 @@ export class BharatTycoonWorld {
       if (this.phase === 'playing') {
         this.stepSimulation(dt);
       } else if (this.phase === 'title') {
-        // Real skeletal GLB Idle animation on Founder & Customers + steam puffs on Title Screen
         this.playerAnimator?.play('Idle', 0.16);
         this.playerAnimator?.update(dt);
         for (const c of this.customers) {
           c.animator?.play('Idle', 0.16);
           c.animator?.update(dt);
+        }
+        stepZoneAnimations(this.zoneHooks, this.elapsedSec, dt);
+        if (this.garageRotor) {
+          this.garageRotor.rotation.y += dt * 11.0;
         }
         for (const puff of this.steamPuffs) {
           puff.phase = (puff.phase + dt * 0.55) % 1;
@@ -1762,6 +1790,7 @@ export class BharatTycoonWorld {
       stageNumber: zone.stageNumber,
       carryCount: this.carriedChai,
       maxCarry: this.maxCarry,
+      carryIcon: zone.carryIcon,
       activeEventLabel: eventLabel,
       activeEventRemaining: this.activeEventTimer,
       pendingIpoEquity: calculatePendingIpoEquity(this.economy.lifetimeRupees),
@@ -1784,6 +1813,8 @@ export class BharatTycoonWorld {
       if (!raw) return;
       const parsed = JSON.parse(raw) as Partial<EconomyState>;
       this.economy = { ...createInitialEconomy(), ...parsed };
+      if (!this.economy.padProgress) this.economy.padProgress = {};
+      this.economy.passivePerSec = recalculatePassivePerSec(this.economy.purchasedPads);
     } catch {}
   }
 }
